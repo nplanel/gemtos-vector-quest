@@ -80,12 +80,14 @@ static void update_palette(void) {
     uint16_t star   = glow_star(gGlowFrame);
     uint16_t bg     = gFlash ? PAL_FLASH : PAL_BG;
     /* static: Setpalette() stores the pointer and applies it at the next VBL,
-     * so the array must outlive this stack frame. */
-    static uint16_t pal[16];
-    pal[0] = bg;      pal[1] = PAL_LINE; pal[2]  = alien;   pal[3]  = remote;
-    pal[4] = PAL_HUD; pal[5] = PAL_LINE; pal[6]  = PAL_HUD; pal[7]  = PAL_HUD;
-    pal[8] = star;    pal[9] = PAL_LINE; pal[10] = alien;   pal[11] = remote;
-    pal[12]= PAL_HUD; pal[13]= PAL_LINE; pal[14] = PAL_HUD; pal[15] = PAL_HUD;
+     * so the array must outlive this stack frame.  The grid and HUD entries
+     * never change; only the six below are rewritten. */
+    static uint16_t pal[16] = {
+        0,       PAL_LINE, 0,       0,       PAL_HUD, PAL_LINE, PAL_HUD, PAL_HUD,
+        0,       PAL_LINE, 0,       0,       PAL_HUD, PAL_LINE, PAL_HUD, PAL_HUD,
+    };
+    pal[0] = bg;    pal[2]  = alien; pal[3]  = remote;
+    pal[8] = star;  pal[10] = alien; pal[11] = remote;
     Setpalette(pal);
 }
 
@@ -423,35 +425,41 @@ static void clear_planes_01_cols(void *buf, int16_t row0, int16_t nrows,
    that only it reaches need only its columns.  The draw calls merge each
    batch's range (gLinesYMin/Max from draw.c; the alien batch's x scanned
    here) into the buffer they target.  The world rows start full-screen so
-   the first clears wipe whatever init/intro left behind.  Y0 > Y1 means
+   the first clears wipe whatever init/intro left behind.  y0 > y1 means
    that rectangle is clean. */
-static int16_t gDirtyY0[2] = {0, 0};
-static int16_t gDirtyY1[2] = {SCREEN_HEIGHT - 1, SCREEN_HEIGHT - 1};
-static int16_t gDirtyAY0[2] = {SCREEN_HEIGHT, SCREEN_HEIGHT};
-static int16_t gDirtyAY1[2] = {-1, -1};
-static int16_t gDirtyAX0[2] = {SCREEN_WIDTH, SCREEN_WIDTH};   /* pixels */
-static int16_t gDirtyAX1[2] = {-1, -1};
+typedef struct {
+    int16_t y0, y1;      /* world rows, full width          */
+    int16_t ay0, ay1;    /* alien rectangle: rows ...       */
+    int16_t ax0, ax1;    /* ... by pixel columns            */
+} DirtyRanges;
 
-static inline int dirty_slot(void) {
-    return gDrawingBuffer == gScreenBufferA ? 0 : 1;
-}
+static const DirtyRanges kDirtyClean = {
+    SCREEN_HEIGHT, -1, SCREEN_HEIGHT, -1, SCREEN_WIDTH, -1
+};
+static DirtyRanges gDirty[2] = {
+    { 0, SCREEN_HEIGHT - 1, SCREEN_HEIGHT, -1, SCREEN_WIDTH, -1 },
+    { 0, SCREEN_HEIGHT - 1, SCREEN_HEIGHT, -1, SCREEN_WIDTH, -1 },
+};
+/* The drawing buffer's ranges: swapped by backend_present along with the
+   buffers, so the per-call merges below are plain d16(An) accesses. */
+static DirtyRanges *gDirtyDraw = &gDirty[0];   /* gDrawingBuffer starts as A */
 
 /* Grow the drawing buffer's world rows to cover y0..y1. */
 static inline __attribute__((always_inline))
 void dirty_rows(int16_t y0, int16_t y1) {
-    int s = dirty_slot();
-    if (y0 < gDirtyY0[s]) gDirtyY0[s] = y0;
-    if (y1 > gDirtyY1[s]) gDirtyY1[s] = y1;
+    DirtyRanges *d = gDirtyDraw;
+    if (y0 < d->y0) d->y0 = y0;
+    if (y1 > d->y1) d->y1 = y1;
 }
 
 /* Grow the drawing buffer's alien rectangle to cover x0..x1 x y0..y1. */
 static inline __attribute__((always_inline))
 void dirty_alien(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
-    int s = dirty_slot();
-    if (x0 < gDirtyAX0[s]) gDirtyAX0[s] = x0;
-    if (x1 > gDirtyAX1[s]) gDirtyAX1[s] = x1;
-    if (y0 < gDirtyAY0[s]) gDirtyAY0[s] = y0;
-    if (y1 > gDirtyAY1[s]) gDirtyAY1[s] = y1;
+    DirtyRanges *d = gDirtyDraw;
+    if (x0 < d->ax0) d->ax0 = x0;
+    if (x1 > d->ax1) d->ax1 = x1;
+    if (y0 < d->ay0) d->ay0 = y0;
+    if (y1 > d->ay1) d->ay1 = y1;
 }
 
 /* Widen *lo..*hi to the x-extent of count lines. */
@@ -473,14 +481,14 @@ static void clear_alien_span(int16_t y0, int16_t y1, int16_t c0, int16_t nc) {
 }
 
 void backend_clear(void) {
-    int s = dirty_slot();
-    int16_t y0 = gDirtyY0[s], y1 = gDirtyY1[s];
-    int16_t ay0 = gDirtyAY0[s], ay1 = gDirtyAY1[s];
+    DirtyRanges *d = gDirtyDraw;
+    int16_t y0 = d->y0, y1 = d->y1;
+    int16_t ay0 = d->ay0, ay1 = d->ay1;
     if (y0 <= y1)
         clear_planes_01_rows(gDrawingBuffer, y0, (int16_t)(y1 - y0 + 1));
     if (ay0 <= ay1) {   /* the alien rows the full-width ones did not cover */
-        int16_t c0 = (int16_t)(gDirtyAX0[s] >> 4);
-        int16_t nc = (int16_t)((gDirtyAX1[s] >> 4) - c0 + 1);
+        int16_t c0 = (int16_t)(d->ax0 >> 4);
+        int16_t nc = (int16_t)((d->ax1 >> 4) - c0 + 1);
         if (y0 > y1) {
             clear_alien_span(ay0, ay1, c0, nc);
         } else {
@@ -488,9 +496,7 @@ void backend_clear(void) {
             clear_alien_span(ay0 > y1 ? ay0 : (int16_t)(y1 + 1), ay1, c0, nc);
         }
     }
-    gDirtyY0[s]  = SCREEN_HEIGHT; gDirtyY1[s]  = -1;
-    gDirtyAY0[s] = SCREEN_HEIGHT; gDirtyAY1[s] = -1;
-    gDirtyAX0[s] = SCREEN_WIDTH;  gDirtyAX1[s] = -1;
+    *d = kDirtyClean;
 }
 
 /* Plane 1 is cleared every frame by backend_clear().  Lines are accumulated
@@ -840,6 +846,7 @@ void backend_present(void) {
     temp           = gActiveBuffer;
     gActiveBuffer  = gDrawingBuffer;
     gDrawingBuffer = temp;
+    gDirtyDraw     = &gDirty[gDirtyDraw == &gDirty[0]];
     gGlowFrame++;
 }
 
