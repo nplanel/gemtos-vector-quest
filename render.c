@@ -203,12 +203,30 @@ static void render_grid(bool enabled, int16_t z_phase, int16_t cam_x) {
 _Static_assert(MODEL_MAX_NORM / 32 < SCREEN_HEIGHT_HALF - SC_Y0,
                "the logo must fit the screen unclamped");
 static void append_logo_edges(unsigned first, unsigned last) {
-    unsigned int i;
-    for (i = first; i < last; ++i) {
-        Point2D p1 = gProjVerts[kModelEdges[i][0]];
-        Point2D p2 = gProjVerts[kModelEdges[i][1]];
-        append_line(p1.x, p1.y, p2.x, p2.y);
+    const uint8_t (*e)[2] = &kModelEdges[first];
+    const char *pv = (const char *)gProjVerts;
+    Line    *l = gLineEnd;
+    int16_t  ymin = gLinesYMin, ymax = gLinesYMax;
+    unsigned n = last - first;
+    /* Not append_line: an edge is two 4-byte point copies (move.l), and
+     * one capacity test covers the run — ~9k cycles a gate frame less.
+     * The y range stays per edge: tracked per vertex in render_logo's loops
+     * instead, it ran them out of registers (+40k). */
+    _Static_assert(sizeof(Point2D) == 4, "the << 2 below is the slot's byte offset");
+    assert(lines_count() + n <= MAX_DRAW_LINES);
+    if (unlikely(n > (unsigned)(gLines + MAX_DRAW_LINES - l))) return;
+    for (; n; n--, e++, l++) {
+        int16_t lo, hi;
+        l->p0 = *(const Point2D *)(pv + (int16_t)((*e)[0] << 2));
+        l->p1 = *(const Point2D *)(pv + (int16_t)((*e)[1] << 2));
+        lo = l->p0.y; hi = l->p1.y;
+        if (lo > hi) { lo = l->p1.y; hi = l->p0.y; }
+        if (lo < ymin) ymin = lo;
+        if (hi > ymax) ymax = hi;
     }
+    gLineEnd   = l;
+    gLinesYMin = ymin;
+    gLinesYMax = ymax;
 }
 
 /* Logo spin at the gate, in fastSin steps per frame (LUT_SIZE = one turn):
