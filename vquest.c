@@ -512,6 +512,14 @@ int main(int argc, char *argv[]) {
             state = STATE_CRASH;
         }
 
+        /* The race is over: missiles still in flight would go on killing
+         * the frozen aliens behind the result screen — a kill the gate
+         * stats may already show without, and a hit sfx over the verdict. */
+        if (unlikely(state == STATE_GATE && prev_state == STATE_CRUISE)) {
+            missiles_clear(&w.missiles);
+            missiles_clear(&rs.rmissiles);
+        }
+
         /* Safety clamp (see CAM_X_LIMIT).  Clamped before the wire too: the
          * 14-bit packet field relies on it. */
         w.ps.cam_x = clamp16(w.ps.cam_x, CAM_X_LIMIT);

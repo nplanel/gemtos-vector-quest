@@ -152,6 +152,14 @@ static int free_slot(const bool *alive, int n)
     return -1;
 }
 
+/* missiles_clear — every missile of a set dead: ours at each launch
+ * (race_start), ours and the peer's when a race ends (main). */
+static void missiles_clear(MissileSet *m)
+{
+    int i;
+    for (i = 0; i < MISSILE_COUNT; i++) m->alive[i] = false;
+}
+
 /* Opponent — last frame's view of the other racer, as the local simulation
  * needs it: built by main() from RaceState (defined further down, with the
  * wire/bot machinery) and read by state_cruise and the alien logic. */
@@ -657,7 +665,7 @@ static void race_start(World *w) {
     w->mines_left        = MINES_PER_RACE;
     w->mine_cooldown     = 0;
     for (i = 0; i < ALIEN_COUNT; i++)   w->aliens.alive[i]   = false;
-    for (i = 0; i < MISSILE_COUNT; i++) w->missiles.alive[i] = false;
+    missiles_clear(&w->missiles);
     for (i = 0; i < MINE_COUNT; i++) {
         w->mines.alive[i]   = false;
         w->mymines.alive[i] = false;
