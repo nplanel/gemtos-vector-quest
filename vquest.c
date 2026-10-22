@@ -227,30 +227,35 @@ static inline void draw_world_plane(const RenderFlags *rf, const World *w,
     lines_reset();
     render_grid(rf->grid, w->z_phase, w->ps.cam_x);
     if (gDebugOverlay) {
-        int16_t x;
         /* Labels are unique so the ascii DBG lines are unambiguous.  'X'
          * has no glyph (draw.c never draws J/W/X) — 'C' (cam-x) stands in
          * for it; the peer's lap and speed are 'A' and 'V' since ours own
-         * 'L' and 'S'. */
-        x = dbg_item('S', (int16_t)state, 8, 44);
-        x = dbg_item('L', (int16_t)w->lap, x, 44);
-        x = dbg_item('Z', w->cam_zspeed, x, 44);
-        x = dbg_item('C', w->ps.cam_x, x, 44);
-        (void)dbg_item('F', w->finish_dist, x, 44);
-        x = dbg_item('R', (int16_t)rs->remote.state, 8, 54);
-        x = dbg_item('A', (int16_t)rs->remote.lap, x, 54);
-        x = dbg_item('D', rs->peer_rel_z, x, 54);
-        x = dbg_item('I', rs->remote_idle, x, 54);
-        x = dbg_item('P', S16(rs->rx_count % 10000), x, 54);
-        (void)dbg_item('N', S16(lines_count() + gDebugLines), x, 54);
-        /* Wire health, real-hardware triage (see serial.h): P climbing with
+         * 'L' and 'S'.  A '\n' starts the next row.  'N' is read as it is
+         * drawn: the line count so far, overlay glyphs included.
+         * Wire health, real-hardware triage (see serial.h): P climbing with
          * B and E at zero is a clean link; B climbing means received bytes
          * are being lost (MFP overrun / iorec full), E climbing means they
          * arrive corrupted (cable, ground, length).  V is the dead-reckoned
-         * peer speed, non-zero whenever the ghost is being extrapolated. */
-        x = dbg_item('B', S16(gSerialShort  % 10000), 8, 64);
-        x = dbg_item('E', S16(gSerialBadSum % 10000), x, 64);
-        (void)dbg_item('V', rs->peer_speed, x, 64);
+         * peer speed, non-zero whenever the ghost is being extrapolated.
+         * One table, one dbg_item call: 14 calls cost ~110 B more. */
+        static const char kDbgLabels[] = "SLZCF\nRADIPN\nBEV";
+        const int16_t v[] = {
+            (int16_t)state, (int16_t)w->lap, w->cam_zspeed, w->ps.cam_x,
+            w->finish_dist,
+            (int16_t)rs->remote.state, (int16_t)rs->remote.lap, rs->peer_rel_z,
+            rs->remote_idle, S16(rs->rx_count % 10000), 0 /* N */,
+            S16(gSerialShort % 10000), S16(gSerialBadSum % 10000), rs->peer_speed,
+        };
+        _Static_assert(sizeof(v) / sizeof(v[0]) == sizeof(kDbgLabels) - 1 - 2,
+                       "one value per label");
+        const char    *c   = kDbgLabels;
+        const int16_t *val = v;
+        int16_t x = 8, y = 44;
+        for (; *c; c++) {
+            if (*c == '\n') { x = 8; y = S16(y + 10); continue; }
+            x = dbg_item(*c, *c == 'N' ? S16(lines_count() + gDebugLines) : *val, x, y);
+            val++;
+        }
     }
     lines_seal();
     backend_draw_lines(gLines, lines_count());
