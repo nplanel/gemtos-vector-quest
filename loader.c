@@ -5,14 +5,10 @@
 #include <mint/sysvars.h>
 #include <mint/basepage.h>
 
-/* Depacker at O3 in the otherwise -Os loader: boot time is 84% floppy I/O /
- * 16% decompress, and O3 cuts the unpack of VQUEST.LZ4 from 325 ms to
- * 205 ms for +229 B of loader (~18 ms extra load) — measured on hatari with
- * hz200 stamps around Fread and lz4FrameUnpack. */
-#pragma GCC push_options
-#pragma GCC optimize("O3")
-#include "lz4Unpack.c"
-#pragma GCC pop_options
+/* lz4-68k's lz4_normal (lz4_normal.s): 141 ms to unpack VQUEST.LZ4 vs
+ * 228 ms for its C depacker at O3, and 180 B vs 540 B — measured on hatari
+ * with hz200 stamps around the unpack. */
+extern void lz4_block_unpack(uint8_t *dst, const uint8_t *src, uint32_t size);
 #include "lz4_vquest.h"
 #include "atari_common.h"
 #include "glow.h"
@@ -151,7 +147,8 @@ int main(int argc, char *argv[])
     bp->p_bbase = bp->p_dbase + VQUEST_DATA_SIZE;
     bp->p_blen  = VQUEST_BSS_SIZE;
 
-    (void)lz4FrameUnpack((uint8_t *)bp->p_tbase, packed);
+    lz4_block_unpack((uint8_t *)bp->p_tbase, packed + VQUEST_LZ4_BLOCK_OFFSET,
+                     VQUEST_LZ4_BLOCK_SIZE);
     relocate(bp->p_tbase, VQUEST_TEXT_SIZE + VQUEST_DATA_SIZE);
     bzero(bp->p_bbase, bp->p_blen);   /* AFTER relocate: the fixup table lands
                                        * at the start of the BSS area */

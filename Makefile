@@ -62,10 +62,10 @@ define LINK_ATARI
 	$(CC_ATARI) -mshort -nostdlib $(CRT0) $^ -o $@ $(LDFLAGS_ATARI)
 endef
 
-# loader.tos compiles-and-links straight from a single source file rather
-# than from a pre-built .o.
+# loader.tos compiles-and-links straight from its source file (plus any
+# prerequisite objects) rather than from a pre-built .o.
 define LINK_ATARI_STANDALONE
-	$(CC_ATARI) $(CFLAGS_ATARI) -s $(CRT0) $< -o $@ $(LDFLAGS_ATARI)
+	$(CC_ATARI) $(CFLAGS_ATARI) -s $(CRT0) $< $(filter %.o,$^) -o $@ $(LDFLAGS_ATARI)
 endef
 
 define LINK_LINUX
@@ -329,6 +329,9 @@ segline.o: segmented-line.git/segline.s
 clipline.o: segmented-line.git/clipline.s
 	$(VASM) $(VASMFLAGS) $< -o $@
 
+lz4_normal.o: lz4_normal.s
+	$(VASM) $(VASMFLAGS) $< -o $@
+
 # ── Link targets ───────────────────────────────────────────────────────────────
 # vquest.tos is the main target; vquest-perf.tos/vq-ascii.tos are
 # the same Atari link (LINK_ATARI) over different objects, and vq-sdl/vq-ascii
@@ -336,7 +339,7 @@ clipline.o: segmented-line.git/clipline.s
 
 # lz4_vquest.h and loader_snd.h are listed explicitly: they are generated, so
 # loader.d does not exist on a clean build to pull them in via -include.
-loader.tos: loader.c lz4_vquest.h loader_snd.h
+loader.tos: loader.c lz4_normal.o lz4_vquest.h loader_snd.h
 	$(LINK_ATARI_STANDALONE)
 
 # vquest.img: the shipped PRG minus its 28-byte GEMDOS header — text, data and
@@ -346,14 +349,23 @@ loader.tos: loader.c lz4_vquest.h loader_snd.h
 vquest.img: vquest.strip.tos
 	dd if=$< of=$@ bs=1 skip=28 status=none
 
+# The loader depacks the frame's single block directly: lz4 -9
+# --no-frame-crc writes a 7-byte header, the block's LE32 size, the block and
+# a 4-byte end mark — checked here so the loader needn't parse the frame.
 lz4_vquest.h: vquest.strip.tos vquest.lz4
-	@{ \
+	@block=$$(od -An -j7 -N4 -tu4 --endian=little vquest.lz4 | tr -d ' '); \
+	if [ "$$block" -ne $$(( $$(stat -c%s vquest.lz4) - 15 )) ]; then \
+	  echo "vquest.lz4: not a single compressed LZ4 block" >&2; exit 1; \
+	fi; \
+	{ \
 	  echo "#ifndef LZ4_VQUEST_H"; \
 	  echo "#define LZ4_VQUEST_H"; \
 	  echo "#define VQUEST_TEXT_SIZE $$(od -An -j2  -N4 -tu4 --endian=big $< | tr -d ' ')L"; \
 	  echo "#define VQUEST_DATA_SIZE $$(od -An -j6  -N4 -tu4 --endian=big $< | tr -d ' ')L"; \
 	  echo "#define VQUEST_BSS_SIZE  $$(od -An -j10 -N4 -tu4 --endian=big $< | tr -d ' ')L"; \
 	  echo "#define VQUEST_LZ4_SIZE  $$(stat -c%s vquest.lz4)L"; \
+	  echo "#define VQUEST_LZ4_BLOCK_OFFSET 11"; \
+	  echo "#define VQUEST_LZ4_BLOCK_SIZE $${block}L"; \
 	  echo "#endif"; \
 	} > $@
 
