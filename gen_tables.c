@@ -5,8 +5,10 @@
  * tables the game reads in place.  (They used to be packed and decoded
  * into BSS at startup, which kept two copies in RAM: the image is loaded
  * whole, so packing saved floppy bytes, not memory.)
- *   kSinQuarter[] — sin(i·2π/LUT_SIZE)·FP_ONE, quarter wave; vquest.c's
- *                   fastSin folds the rest in by symmetry.
+ *   kSinQuarterOff[] — sin(i·2π/LUT_SIZE)·FP_ONE over the quarter wave,
+ *                   less the chord SIN_CHORD_SLOPE·i (see below); vquest.c's
+ *                   fastSin adds the chord back and folds the rest in by
+ *                   symmetry.
  *   kModelPairs[], kModelSingles[] — vquest_vertices[] · LOGO_SCALE ·
  *                   FP_ONE as int16_t, merged and paired by shared x (see
  *                   below).
@@ -44,15 +46,27 @@ int main(void)
     printf("#ifndef GEN_TABLES_H\n#define GEN_TABLES_H\n\n");
 
     /* ── sin quarter wave ───────────────────────────────────────────── */
-    for (i = 0; i <= LUT_SIZE / 4; i++)
+    /* On a quarter wave the sine never drops below its chord (Jordan's
+     * inequality: sin x >= 2x/pi), and the chord is SIN_CHORD_SLOPE*i in
+     * these units, an integer for every i, so rounding keeps
+     * q[i] - SIN_CHORD_SLOPE*i >= 0; at this LUT_SIZE it peaks at 216.
+     * One byte per entry instead of two, the same values. */
+    for (i = 0; i <= LUT_SIZE / 4; i++) {
+        int off;
         q[i] = (int16_t)(sinf((float)i * 2.0f * (float)M_PI / LUT_SIZE)
                          * FP_ONE + 0.5f);
-    printf("/* sin(i*2pi/%d)*%d, first quarter wave (vquest.c's fastSin folds\n"
-           " * in the rest). */\n", LUT_SIZE, FP_ONE);
-    printf("static const int16_t kSinQuarter[%d] = {", LUT_SIZE / 4 + 1);
+        off = q[i] - SIN_CHORD_SLOPE * (int)i;
+        if (off < 0 || off > 255) {
+            fprintf(stderr, "gen_tables: sin offset %d at %u does not fit a byte\n", off, i);
+            return 1;
+        }
+    }
+    printf("/* sin(i*2pi/%d)*%d - SIN_CHORD_SLOPE*i, first quarter wave (vquest.c's\n"
+           " * fastSin adds the chord back and folds in the rest). */\n", LUT_SIZE, FP_ONE);
+    printf("static const uint8_t kSinQuarterOff[%d] = {", LUT_SIZE / 4 + 1);
     for (i = 0; i <= LUT_SIZE / 4; i++) {
-        if (i % 12 == 0) printf("\n    ");
-        printf("%d,", q[i]);
+        if (i % 16 == 0) printf("\n    ");
+        printf("%d,", q[i] - SIN_CHORD_SLOPE * (int)i);
     }
     printf("\n};\n\n");
 

@@ -10,7 +10,7 @@
 
 #include "tuning.h"       /* gameplay/simulation tuning constants */
 
-#include "gen_tables.h"   /* kSinQuarter[], kModelVerts[], kModelEdges[] (generated) */
+#include "gen_tables.h"   /* kSinQuarterOff[], kModelPairs[], kModelEdges[] (generated) */
 
 /* VQ_PERF builds force the ascii backend's autopilot keys (hold Up+Fire) so
  * hatari cycle-headroom runs are deterministic — see perf_frames.sh.  The
@@ -29,8 +29,8 @@
 #define AUTOPILOT 0
 #endif
 
-/* Quarter sine wave: kSinQuarter (gen_tables.h), 513 entries.  fastSin
- * folds the rest in:
+/* Quarter sine wave: SIN_CHORD_SLOPE*i + kSinQuarterOff[i] (gen_tables.h),
+ * 513 entries.  fastSin folds the rest in:
  *   sin[LUT_SIZE/2 - i] =  sin[i]          (mirror around pi/2)
  *   sin[LUT_SIZE/2 + i] = -sin[i]          (half-wave antisymmetry)
  * render_logo is the only caller (four lookups per frame, gate screen
@@ -39,7 +39,8 @@
 static inline int16_t fastSin(int16_t angle) {
     uint16_t a = (uint16_t)angle & (LUT_SIZE - 1);
     uint16_t h = a & (LUT_SIZE / 2 - 1);            /* index within the half wave */
-    int16_t  v = kSinQuarter[h > LUT_SIZE / 4 ? (uint16_t)(LUT_SIZE / 2 - h) : h];
+    uint16_t i = h > LUT_SIZE / 4 ? (uint16_t)(LUT_SIZE / 2 - h) : h;
+    int16_t  v = S16(SIN_CHORD_SLOPE * i + kSinQuarterOff[i]);
     return (a & (LUT_SIZE / 2)) ? S16(-v) : v;      /* second half is negated */
 }
 

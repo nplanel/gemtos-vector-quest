@@ -10,6 +10,10 @@
 #define FP_SHIFT 10
 #define FP_ONE (1 << FP_SHIFT)
 #define LUT_SIZE 2048
+/* The sine's quarter-wave chord, FP_ONE over LUT_SIZE/4 steps: gen_tables.c
+ * bakes the sine less this line, which fits a byte. */
+#define SIN_CHORD_SLOPE (FP_ONE / (LUT_SIZE / 4))
+_Static_assert(FP_ONE % (LUT_SIZE / 4) == 0, "the chord must step by an integer");
 /* Per-lap race course length; also the cap for the wire `progress` field so a
  * decoded value never exceeds int16 range (see serial.h). */
 #define LAP_LENGTH  (30 * FP_ONE)
