@@ -362,7 +362,7 @@ vquest.lz4: vquest.img
 	touch $@
 
 vquest.strip.tos: vquest.tos
-	m68k-atari-mint-strip -o $@ $<
+	$(STRIP_ATARI) -o $@ $<
 
 vquest.tos: main_gemtos.o $(OBJS_ASM)
 	$(LINK_ATARI)
