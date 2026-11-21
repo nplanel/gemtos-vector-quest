@@ -335,14 +335,19 @@ fi
 TOS_MIN=2
 TOS_MAX=30
 
+# Hatari never exits on a guest crash, so --run-vbls bounds each run: a normal
+# one finishes in ~6000-12000 VBLs (console-bound), 30000 leaves ample margin.
+TOS_VBLS=30000
+
 run_tos() { # $1=rs232-in $2=rs232-out $3=log
     SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
     hatari-prg-args -q --conout 2 --fast-boot true --fast-forward on \
-        --sound off --disable-video on \
+        --sound off --disable-video on --run-vbls $TOS_VBLS \
         --rs232-in "$1" --rs232-out "$2" -- ./vq-ascii.tos $TOS_MIN $TOS_MAX - - nobot 2>&1 \
         | tr -d '\r\000' \
-        | grep -aE '^(FRAME|LINES|BBOX|LINE|ALINES|ALINE|RLINES|RLINE|END_FRAME|DONE)' > "$3"
-    grep -q '^DONE ' "$3" || die "$3: TOS run did not complete (no DONE line)"
+        | grep -aE '^(FRAME|LINES|BBOX|LINE|ALINES|ALINE|RLINES|RLINE|END_FRAME|DONE)|Crash at' > "$3"
+    ! grep -aq 'Crash at' "$3" || die "$3: TOS run crashed: $(grep -a 'Crash at' "$3")"
+    grep -q '^DONE ' "$3" || die "$3: TOS run did not complete (no DONE line; hang or VBL limit hit)"
 }
 
 # hatari delivers --rs232-in bytes at the emulated baud rate starting at

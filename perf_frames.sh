@@ -31,11 +31,16 @@ command -v hatari-prg-args >/dev/null 2>&1 \
     || { echo "hatari-prg-args not found" >&2; exit 1; }
 [ -f vquest-perf.tos ] || { echo "vquest-perf.tos missing (make perf)" >&2; exit 1; }
 
-out=$(SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+# Hatari never exits on a guest crash: --run-vbls bounds the run.  A normal
+# run takes ~1.1 VBL/frame plus boot; 4 VBL/frame + 3000 is ample headroom.
+raw=$(SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
       hatari-prg-args -q --conout 2 --fast-boot true --fast-forward on \
-          --sound off --disable-video on -- ./vquest-perf.tos 0 "$N" - - bot "$HZ" 2>&1 \
-      | tr -d '\r\000' | grep -a '^PERF ')
-echo "$out" | grep -q 'cal=' || { echo "FAIL: no PERF output" >&2; exit 1; }
+          --sound off --disable-video on --run-vbls $((N * 4 + 3000)) \
+          -- ./vquest-perf.tos 0 "$N" - - bot "$HZ" 2>&1 | tr -d '\r\000')
+crash=$(echo "$raw" | grep -a 'Crash at')
+[ -z "$crash" ] || { echo "FAIL: $crash" >&2; exit 1; }
+out=$(echo "$raw" | grep -a '^PERF ')
+echo "$out" | grep -q 'cal=' || { echo "FAIL: no PERF output (hang or VBL limit hit)" >&2; exit 1; }
 
 echo "$out" | awk -v fc="$FRAME_CYC" -v hz="$HZ" '
     /cal=/ { split($2, c, "="); cal = c[2] }
