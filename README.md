@@ -90,9 +90,16 @@ together.
 
 ## Building
 
-Requires:
-- `m68k-atari-mint-gcc` for Atari ST targets
-- `gcc` + `libsdl2-dev` for the Linux/SDL2 port
+Requires (on `PATH`):
+- `m68k-atari-mint-gcc`, `gst2ascii` (symbol listings) and vasm (m68k
+  Motorola syntax; called `vasm`, or pass `VASM=vasmm68k_mot` to make) for
+  the Atari ST targets
+- [libcmini](https://github.com/freemint/libcmini) built for `-mshort`, checked
+  out next to this repo (`../libcmini`), or pass `LIBCMINI_DIR=<path>` to make
+- `lz4` and `mtools` (`mformat`, `mcopy`) for the floppy image
+- `gcc` + `libsdl2-dev` (`pkg-config`) for the Linux/SDL2 port
+- [hatari](https://hatari.tuxfamily.org/) with `hatari-prg-args` for `make run`,
+  the tests and `make perf`
 
 ```sh
 make            # vquest.tos  — Atari TOS executable
