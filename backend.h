@@ -141,6 +141,11 @@ void    backend_draw_marker_glyph(uint8_t g, int16_t x, int16_t y);
 #define HUD_BOX_MAX_W 48
 typedef struct { uint8_t g; int16_t x; } HudGlyph;
 void    backend_hud_glyphs(int16_t x, int16_t y, int16_t w, const HudGlyph *gl, uint8_t n);
+/* The same box in the alien colour (plane 1, so it pulses with the aliens),
+ * for the last-lap alert; w must be HUD_BOX_MAX_W.  It persists, put back
+ * by any backend_clear() that reaches its rows, until replaced; n == 0
+ * removes it.  Plane 2 over it must be blank: the HUD colour wins. */
+void    backend_alert_glyphs(int16_t x, int16_t y, int16_t w, const HudGlyph *gl, uint8_t n);
 
 /* Sound slot IDs */
 #define SND_INTRO    0

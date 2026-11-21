@@ -186,7 +186,37 @@ _Static_assert(RACE_BOX_W <= HUD_BOX_MAX_W && RACE_LAP_BOX <= RACE_LAP_X &&
                RACE_TICKS_X + 5 * (MINES_PER_RACE - 1) < RACE_MINE_BOX + RACE_BOX_W,
                "race readout halves must fit their boxes");
 
+/* Last lap: "LAST LAP" replaces "LAP n", in the alien plane so it pulses
+ * red with the aliens (backend_alert_glyphs).  Right-aligned on "LAP n"'s
+ * end would push it out of the 48-px box, so it starts at the box's left
+ * edge and ends 4 px short of centre. */
+#define RACE_LAST_X   RACE_LAP_BOX
+#define RACE_LAST_L2  (RACE_LAST_X + 4 * FONT_SML_STEP + FONT_SML_SPACE)
+_Static_assert(RACE_LAST_L2 + 2 * FONT_SML_STEP + 5 <= SCREEN_WIDTH / 2,
+               "LAST LAP must end left of centre");
+
 static void hud_draw_lap(bool show, uint8_t lap) {
+    static bool alert;
+    bool last = show && lap == LAPS_PER_RACE;
+    if (last) {
+        static const HudGlyph gl[7] = {
+            { GLYPH_L, RACE_LAST_X },
+            { GLYPH_A, RACE_LAST_X + FONT_SML_STEP },
+            { GLYPH_S, RACE_LAST_X + 2 * FONT_SML_STEP },
+            { GLYPH_T, RACE_LAST_X + 3 * FONT_SML_STEP },
+            { GLYPH_L, RACE_LAST_L2 },
+            { GLYPH_A, RACE_LAST_L2 + FONT_SML_STEP },
+            { GLYPH_P, RACE_LAST_L2 + 2 * FONT_SML_STEP },
+        };
+        backend_hud_glyphs(RACE_LAP_BOX, RACE_Y, RACE_BOX_W, NULL, 0);
+        backend_alert_glyphs(RACE_LAP_BOX, RACE_Y, RACE_BOX_W, gl, 7);
+        alert = true;
+        return;
+    }
+    if (alert) {
+        backend_alert_glyphs(RACE_LAP_BOX, RACE_Y, RACE_BOX_W, NULL, 0);
+        alert = false;
+    }
     HudGlyph gl[4] = {
         { GLYPH_L, RACE_LAP_X },
         { GLYPH_A, RACE_LAP_X + FONT_SML_STEP },

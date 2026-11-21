@@ -480,6 +480,12 @@ static void clear_alien_span(int16_t y0, int16_t y1, int16_t c0, int16_t nc) {
         clear_planes_01_cols(gDrawingBuffer, y0, (int16_t)(y1 - y0 + 1), c0, nc);
 }
 
+/* Last-lap alert box (backend_alert_glyphs, below). */
+#define HUD_BOX_STRIDE 4
+static uint16_t gAlertBox[8 * HUD_BOX_STRIDE];
+static int16_t  gAlertOff;
+static int16_t  gAlertY = SCREEN_HEIGHT;   /* top row; SCREEN_HEIGHT = no alert */
+
 void backend_clear(void) {
     DirtyRanges *d = gDirtyDraw;
     int16_t y0 = d->y0, y1 = d->y1;
@@ -497,6 +503,18 @@ void backend_clear(void) {
         }
     }
     *d = kDirtyClean;
+    /* Put the alert back only if this clear reached its rows: it sits above
+       the aliens, so in a race that is almost never (an empty range is
+       SCREEN_HEIGHT..-1 and never overlaps). */
+    if (unlikely((y0  <= gAlertY + 7 && y1  >= gAlertY) ||
+                 (ay0 <= gAlertY + 7 && ay1 >= gAlertY))) {   /* ~0.6k cycles */
+        uint16_t *a = gDrawingBuffer->w + gAlertOff;
+        const uint16_t *p = gAlertBox;
+        int16_t r;
+        for (r = 7; r >= 0; r--, p += HUD_BOX_STRIDE, a += SCREEN_BYTES_PER_ROW / 2) {
+            a[0] = p[0]; a[4] = p[1]; a[8] = p[2];
+        }
+    }
 }
 
 /* Plane 1 is cleared every frame by backend_clear().  Lines are accumulated
@@ -571,14 +589,11 @@ void backend_draw_marker_glyph(uint8_t g, int16_t x, int16_t y) {
 /* The box is composed in a scratch copy, 4 words a row (one spare for a
    glyph's empty spill past the last column), then stored to plane 2 of
    both buffers: no clear pass, and no OR into screen memory, twice. */
-#define HUD_BOX_STRIDE 4
 _Static_assert(HUD_BOX_MAX_W / 16 < HUD_BOX_STRIDE, "HUD box needs a spill word");
-void backend_hud_glyphs(int16_t x, int16_t y, int16_t w, const HudGlyph *gl, uint8_t n) {
-    uint16_t box[8 * HUD_BOX_STRIDE];
+static void box_compose(uint16_t *box, int16_t x, const HudGlyph *gl, uint8_t n) {
     uint32_t *z = (uint32_t *)box;
-    uint16_t *a, *b, *p;
-    int16_t  off;
-    uint8_t  r, c, nw = (uint8_t)(w >> 4);
+    uint16_t *p;
+    uint8_t  r;
     for (r = 0; r < 8 * HUD_BOX_STRIDE / 2; r++) *z++ = 0;
     for (; n; n--, gl++) {
         const uint16_t *bits = gGlyphs[gl->g];
@@ -593,14 +608,41 @@ void backend_hud_glyphs(int16_t x, int16_t y, int16_t w, const HudGlyph *gl, uin
         else
             for (r = 0; r < 8; r++, p += HUD_BOX_STRIDE) p[0] |= bits[r];
     }
-    off = (int16_t)(2 + y * (SCREEN_BYTES_PER_ROW / 2) + ((x >> 4) << 2));
-    a = gScreenBufferA->w + off;
-    b = gScreenBufferB->w + off;
-    for (r = 0, p = box; r < 8; r++, p += HUD_BOX_STRIDE,
+}
+
+/* Word offset of plane `plane` at (x, y), x 16-px aligned. */
+static int16_t box_off(int16_t x, int16_t y, uint8_t plane) {
+    return (int16_t)(plane + y * (SCREEN_BYTES_PER_ROW / 2) + ((x >> 4) << 2));
+}
+
+/* Store nw plane words a row of box at a and b. */
+static void box_store(uint16_t *a, uint16_t *b, const uint16_t *box, uint8_t nw) {
+    uint8_t r, c;
+    for (r = 0; r < 8; r++, box += HUD_BOX_STRIDE,
          a += SCREEN_BYTES_PER_ROW / 2, b += SCREEN_BYTES_PER_ROW / 2) {
         uint16_t *qa = a, *qb = b;
-        for (c = 0; c < nw; c++, qa += 4, qb += 4) *qa = *qb = p[c];
+        for (c = 0; c < nw; c++, qa += 4, qb += 4) *qa = *qb = box[c];
     }
+}
+
+void backend_hud_glyphs(int16_t x, int16_t y, int16_t w, const HudGlyph *gl, uint8_t n) {
+    uint16_t box[8 * HUD_BOX_STRIDE];
+    int16_t  off = box_off(x, y, 2);
+    box_compose(box, x, gl, n);
+    box_store(gScreenBufferA->w + off, gScreenBufferB->w + off, box, (uint8_t)(w >> 4));
+}
+
+/* The alert box lives in plane 1, which backend_clear() wipes wherever
+   anything was drawn: it is stored to both buffers on change, then put back
+   into the drawing buffer after any clear that reached its rows (aliens are
+   drawn over it). */
+
+void backend_alert_glyphs(int16_t x, int16_t y, int16_t w, const HudGlyph *gl, uint8_t n) {
+    gAlertOff = box_off(x, y, 1);
+    box_compose(gAlertBox, x, gl, n);
+    box_store(gScreenBufferA->w + gAlertOff, gScreenBufferB->w + gAlertOff,
+              gAlertBox, (uint8_t)(w >> 4));
+    gAlertY = n ? y : SCREEN_HEIGHT;
 }
 
 /* Remote-player lines are the tail of the alien batch: already in plane 1,

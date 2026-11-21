@@ -107,6 +107,13 @@ void backend_hud_glyphs(int16_t x, int16_t y, int16_t w, const HudGlyph *gl, uin
                              S16(gl->x + s->x1), S16(y + s->y1));
 }
 
+/* HUD plane is not emitted; the alert box, though, rides plane 1. */
+void backend_alert_glyphs(int16_t x __attribute__((unused)), int16_t y __attribute__((unused)),
+                          int16_t w __attribute__((unused)), const HudGlyph *gl __attribute__((unused)),
+                          uint8_t n) {
+    printf("ALERT %s\n", n ? "on" : "off"); fflush(stdout);
+}
+
 void backend_hud_note(const char *tag) { printf("LINK %s\n", tag); fflush(stdout); }
 
 uint8_t backend_get_hz(void) { return 50; }

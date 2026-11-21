@@ -120,6 +120,19 @@ void backend_hud_glyphs(int16_t x, int16_t y, int16_t w, const HudGlyph *gl, uin
                              S16(gl->x + s->x1), S16(y + s->y1));
 }
 
+/* Last-lap alert: kept as segments, drawn by backend_clear() each frame in
+ * the alien glow (plane 1 on the Atari). */
+#define SDL_MAX_ALERT_GLYPHS 8
+static HudGlyph gAlert[SDL_MAX_ALERT_GLYPHS];
+static uint8_t  gNAlert;
+static int16_t  gAlertY;
+void backend_alert_glyphs(int16_t x __attribute__((unused)), int16_t y,
+                          int16_t w __attribute__((unused)), const HudGlyph *gl, uint8_t n) {
+    assert(n <= SDL_MAX_ALERT_GLYPHS);
+    for (gNAlert = 0; gNAlert < n; gNAlert++) gAlert[gNAlert] = gl[gNAlert];
+    gAlertY = y;
+}
+
 void backend_hud_note(const char *tag __attribute__((unused))) {}
 void backend_debug_item(char label __attribute__((unused)), int16_t val __attribute__((unused))) {}
 
@@ -147,6 +160,16 @@ void backend_clear(void) {
         SDL_RenderDrawLine(gRenderer,
                            gHudLines[i].p0.x, gHudLines[i].p0.y,
                            gHudLines[i].p1.x, gHudLines[i].p1.y);
+    /* Plane 1: the last-lap alert, in the alien glow */
+    if (gNAlert) {
+        uint16_t ac = glow_alien(gGlowFrame);
+        const Seg *s;
+        SDL_SetRenderDrawColor(gRenderer, PAL_R(ac), PAL_G(ac), PAL_B(ac), 255);
+        for (i = 0; i < gNAlert; i++)
+            for (s = kGlyphSegs[gAlert[i].g]; s->x0 >= 0; s++)
+                SDL_RenderDrawLine(gRenderer, gAlert[i].x + s->x0, gAlertY + s->y0,
+                                   gAlert[i].x + s->x1, gAlertY + s->y1);
+    }
     /* Plane 0: set colour for backend_draw_lines() that follows */
     SDL_SetRenderDrawColor(gRenderer, PAL_R(PAL_LINE), PAL_G(PAL_LINE), PAL_B(PAL_LINE), 255);
 }

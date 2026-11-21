@@ -284,12 +284,15 @@ static const Seg seg_tick[] = {     /* HUD tick, one per mine left */
 #define GLYPH_P        14
 #define GLYPH_MINE     15
 #define GLYPH_TICK     16
-#define NUM_GLYPHS     17
+#define GLYPH_S        17
+#define GLYPH_T        18
+#define NUM_GLYPHS     19
 static const Seg * const kGlyphSegs[NUM_GLYPHS] = {
     seg_0, seg_1, seg_2, seg_3, seg_4,
     seg_5, seg_6, seg_7, seg_8, seg_9,
     seg_up, seg_dn,
-    seg_L, seg_A, seg_P, seg_mine, seg_tick
+    seg_L, seg_A, seg_P, seg_mine, seg_tick,
+    seg_S, seg_T
 };
 
 /* Glyphs for 'A'..'Z'; J, W, X are never drawn by any string in the game and
