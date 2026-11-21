@@ -14,9 +14,13 @@
  * bakes the sine less this line, which fits a byte. */
 #define SIN_CHORD_SLOPE (FP_ONE / (LUT_SIZE / 4))
 _Static_assert(FP_ONE % (LUT_SIZE / 4) == 0, "the chord must step by an integer");
-/* Per-lap race course length; also the cap for the wire `progress` field so a
- * decoded value never exceeds int16 range (see serial.h). */
-#define LAP_LENGTH  (30 * FP_ONE)
+/* A lap is SECTORS_PER_LAP sectors of SECTOR_LENGTH each.  Progress is int16
+ * and the wire carries progress>>2 in 13 bits, so one sector is the longest
+ * stretch a progress value can span (also the cap for the wire `progress`
+ * field, see serial.h); a lap is longer, tracked as a sector counter. */
+#define SECTOR_LENGTH   (30 * FP_ONE)
+#define SECTOR_SHIFT    2
+#define SECTORS_PER_LAP (1 << SECTOR_SHIFT)
 
 /* Cap a race progress value at the course length, so (int16_t)progress stays
  * non-negative and relative-depth subtractions can't flip sign.  The single
@@ -24,31 +28,43 @@ _Static_assert(FP_ONE % (LUT_SIZE / 4) == 0, "the chord must step by an integer"
  * peer dead reckoning and race_update (race.c); the bot keeps its own
  * progress below it.  They must agree or peers disagree on ghost depth. */
 static inline uint16_t progress_clamp(uint16_t p) {
-    return p > LAP_LENGTH ? (uint16_t)LAP_LENGTH : p;
+    return p > SECTOR_LENGTH ? (uint16_t)SECTOR_LENGTH : p;
 }
 
 #define LAPS_PER_RACE 5
-_Static_assert(LAPS_PER_RACE <= 8, "lap field is 3 bits on the wire");
+#define RACE_SECTORS  (LAPS_PER_RACE * SECTORS_PER_LAP)
+/* The wire carries (sector-1) & 7; race.c unwraps it against our own sector,
+ * which needs the peers to stay within +/-3 sectors of each other. */
+_Static_assert(RACE_SECTORS < 256, "sector counters are uint8_t");
 
-/* rel_depth — camera-relative depth of a racer at (their_lap, their_progress)
- * seen from (my_lap, my_progress).  progress is per-lap, so a plain subtraction
- * is garbage exactly at a lap boundary; the lap delta restores it.
+/* Sectors are 1-based: sector_lap is the real lap, sector_ends_lap says the
+ * line at the end of this sector is a lap line (finish line, lap timing). */
+static inline uint8_t sector_lap(uint8_t sector) {
+    return (uint8_t)(((sector - 1) >> SECTOR_SHIFT) + 1);
+}
+static inline bool sector_ends_lap(uint8_t sector) {
+    return (sector & (SECTORS_PER_LAP - 1)) == 0;
+}
+
+/* rel_depth — camera-relative depth of a racer at (their_sector, their_progress)
+ * seen from (my_sector, my_progress).  progress is per-sector, so a plain subtraction
+ * is garbage exactly at a sector boundary; the sector delta restores it.
  *
- * Clamped to +/-LAP_LENGTH, NOT +/-GRID_ZFAR: the opponent-distance
+ * Clamped to +/-SECTOR_LENGTH, NOT +/-GRID_ZFAR: the opponent-distance
  * HUD reads the full range, and an incoming mine materializes at this depth
  * from an arbitrarily far leader.  +/-30720 fits int16 with 2047 to spare.
  *
- * Compiles to one muls.w #30720 (~70 cycles, verified): the lap delta is
+ * Compiles to one muls.w #30720 (~70 cycles, verified): the sector delta is
  * provably int16 and the multiplier is a compile-time constant.  Do NOT
  * "optimize" this into a narrow multiply plus a shift — it is not faster, and
  * see mul_fp (vquest.c) before touching it. */
-static inline int16_t rel_depth(uint8_t their_lap, uint16_t their_progress,
-                                 uint8_t my_lap,    uint16_t my_progress)
+static inline int16_t rel_depth(uint8_t their_sector, uint16_t their_progress,
+                                 uint8_t my_sector,    uint16_t my_progress)
 {
-    int32_t r = (int32_t)((int16_t)their_lap - (int16_t)my_lap) * LAP_LENGTH
+    int32_t r = (int32_t)((int16_t)their_sector - (int16_t)my_sector) * SECTOR_LENGTH
               + (int32_t)(int16_t)(their_progress - my_progress);   /* uint16 sub */
-    if (r >  (int32_t)LAP_LENGTH) return  (int16_t)LAP_LENGTH;
-    if (r < -(int32_t)LAP_LENGTH) return -(int16_t)LAP_LENGTH;
+    if (r >  (int32_t)SECTOR_LENGTH) return  (int16_t)SECTOR_LENGTH;
+    if (r < -(int32_t)SECTOR_LENGTH) return -(int16_t)SECTOR_LENGTH;
     return (int16_t)r;
 }
 
@@ -119,16 +135,16 @@ typedef struct {
     int16_t      angleY, angleX;        /* logo rotation (spins at the gate) */
     int16_t      z_phase;               /* grid scroll phase               */
     int16_t      cam_zspeed;
-    int16_t      finish_dist;           /* distance to the start/finish line, world units */
+    int16_t      finish_dist;           /* distance to the end of this sector, world units */
     int16_t      crash_timer;
     int16_t      round;          /* RACE number, 1-based                       */
-    uint8_t      lap;            /* lap within the race, 1..LAPS_PER_RACE      */
+    uint8_t      sector;         /* sector within the race, 1..RACE_SECTORS    */
     uint16_t     frame;
     uint16_t     next_alien_pos;  /* course pos of the next alien to materialize */
-    uint16_t     alien_seq;       /* per-lap spawn counter (lateral LCG seed)    */
+    uint16_t     alien_seq;       /* index in the lap of the next alien (LCG seed)*/
     int16_t      alien_gap;       /* fixed for the race                          */
-    uint16_t     aliens_per_lap;  /* LAP_LENGTH / alien_gap: one divide
-                                   * per race, and the wrap amount for alien_seq */
+    uint16_t     aliens_per_lap;  /* aliens in a whole lap: one divide per
+                                   * race, the wrap amount for alien_seq        */
     int16_t      gate_timer;      /* victory-screen dwell before FIRE is armed   */
     int16_t      countdown_timer; /* frames left showing 3/2/1/GO; 0 = not counting down */
     int8_t       race_result;      /* RACE_NONE / RACE_WON / RACE_LOST (gate text)   */
@@ -180,8 +196,8 @@ typedef enum { STATE_CRUISE, STATE_CRASH, STATE_GATE, STATE_COUNTDOWN } GameStat
 
 /* One update's worth of remote-player data.  Filled by serial_recv() (wire
  * peer) or bot_update() (computer opponent); consumers never see the source.
- * progress is the per-lap race coordinate LAP_LENGTH - finish_dist
- * (0 while not racing); combined with lap it feeds rel_depth() for the
+ * progress is the per-sector race coordinate SECTOR_LENGTH - finish_dist
+ * (0 while not racing); combined with sector it feeds rel_depth() for the
  * camera-relative depth (ghost placement, drafting, missile/mine hit tests).
  * finished/race_parity carry the race-end verdict:
  * finished is a held level (set once the peer crosses their final line,
@@ -195,9 +211,9 @@ typedef struct {
     bool     finished;     /* crossed their final line this race (held)     */
     bool     mine;         /* dropped a mine this update (event, like fire) */
     uint8_t  race_parity;  /* 1-bit, flips at every race launch             */
-    uint8_t  lap;          /* lap in race, 1..LAPS_PER_RACE (3 bits on wire)*/
+    uint8_t  sector;       /* sector in race, 1..RACE_SECTORS (wire: low 3 bits, race.c unwraps) */
     int16_t  cam_x;
-    uint16_t progress;     /* per-lap                                       */
+    uint16_t progress;     /* per-sector                                     */
 } RemoteState;
 
 #endif /* VQUEST_H */

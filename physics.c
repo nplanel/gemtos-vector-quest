@@ -59,11 +59,12 @@ static inline int16_t catchup_boost(int16_t gap) {
     return boost > CATCHUP_ZSPEED_CAP ? CATCHUP_ZSPEED_CAP : boost;
 }
 
-/* zspeed_max_for_lap — ceiling for a 1-based lap, capped at CAM_ZSPEED_MAX so
- * every constant tuned against it keeps its margin.  That clamp also makes
- * it safe on a wire-decoded lap (1..8): apply_speed_modifiers' catch-up passes
+/* zspeed_max_for_lap — ceiling for a 1-based LAP (sector_lap(sector)), capped at
+ * CAM_ZSPEED_MAX so every constant tuned against it keeps its margin.  That clamp also makes
+ * it safe on a wire-decoded value: apply_speed_modifiers' catch-up passes
  * the leader's lap, which may be the peer's.
- * Lap times at 30720 units: 120 / 96 / 80 frames (2.4 / 1.92 / 1.6 s).
+ * Sector times at 30720 units: 120 / 96 / 80 frames (2.4 / 1.92 / 1.6 s);
+ * a lap is SECTORS_PER_LAP (4) sectors: 9.6 / 7.7 / 6.4 s.
  * Saturates at CAM_ZSPEED_MAX from lap 3 on, so with LAPS_PER_RACE=5 the
  * per-lap ceilings are 256/320/384/384/384 — a deliberate flat tail, not a
  * bug: raising CAM_ZSPEED_MAX would need re-sizing every despawn/z-phase
@@ -132,13 +133,13 @@ static inline int16_t alien_gap(int16_t round) {
     return gap < ALIEN_GAP_MIN ? ALIEN_GAP_MIN : S16(gap);
 }
 
-/* world_progress — how far down the current lap we are: the per-lap race
+/* world_progress — how far down the current sector we are: the per-sector race
  * coordinate shared with the peer.  Shared by state_cruise's crossing branch
  * and race_update's my_progress; both need the identical uint16-wraparound
  * subtraction (finish_dist can run negative for a frame right after
  * crossing, before race_start/the mid-race branch resets it). */
 static inline uint16_t world_progress(const World *w) {
-    return U16W((uint16_t)LAP_LENGTH - (uint16_t)w->finish_dist);
+    return U16W((uint16_t)SECTOR_LENGTH - (uint16_t)w->finish_dist);
 }
 
 /* free_slot — index of the first dead entry in an entity set's alive[], or
@@ -298,7 +299,7 @@ static bool alien_hit_player(World *w)
  * dodges most line-ups; a peer's reported crash is authoritative) — but when it
  * does clear, the alien leaves the shared world field for both racers, exactly
  * as an opponent's missile already does via update_missiles.  dz is 32-bit:
- * racer_z reaches ±LAP_LENGTH, so a->z[i] - racer_z can exceed int16
+ * racer_z reaches ±SECTOR_LENGTH, so a->z[i] - racer_z can exceed int16
  * before the range test rejects it. */
 static int alien_crash_index(const AlienField *a, int16_t racer_z,
                              int16_t racer_x, int16_t z_half, int16_t x_tol)
@@ -338,7 +339,7 @@ static void update_alien_drift(AlienField *a, uint16_t frame, int16_t my_x,
 
         target_x = my_x;
         if (opp->live) {
-            /* opp->rel_z reaches ±LAP_LENGTH (rel_depth's clamp), so
+            /* opp->rel_z reaches ±SECTOR_LENGTH (rel_depth's clamp), so
              * a->z[i] - opp->rel_z can exceed int16 range before the
              * comparison narrows it back down — same overflow alien_crash_index
              * guards against with its own int32 dz. */
@@ -520,7 +521,7 @@ static bool mines_hit_ghost(MineField *m,
     int i; bool hit = false;
     if (rel_z > 0) return false;   /* our mines only threaten someone behind us;
                                     * also bounds d to int16 — both terms are then
-                                    * in [-LAP_LENGTH, 0] */
+                                    * in [-SECTOR_LENGTH, 0] */
     for (i = 0; i < MINE_COUNT; i++) {
         int16_t d, dx;
         if (!m->alive[i]) continue;
@@ -554,7 +555,7 @@ static GameState state_cruise(World *w, bool *fired, bool *dropped, uint8_t keys
      * back is the player's Up key, or auto-acceleration would just
      * reappear through the back door. */
     {
-        int16_t zmax = zspeed_max_for_lap(w->lap);
+        int16_t zmax = zspeed_max_for_lap(sector_lap(w->sector));
         /* Three mutually exclusive cases.  The over-ceiling case must come
          * first and NOT be undone by the KEY_UP branch: re-clamping to zmax
          * whenever Up is held would deny a throttling player (the normal way
@@ -585,27 +586,33 @@ static GameState state_cruise(World *w, bool *fired, bool *dropped, uint8_t keys
         /* One clock read for both the lap and the race time, so the two
          * cannot straddle a tick. */
         uint16_t now = backend_ticks();
-        if (crossed) {                       /* per-lap timing, our own crossings only */
+        if (crossed && sector_ends_lap(w->sector)) {   /* per-lap timing, our own crossings only */
             uint16_t lap_ticks = U16W(now - w->lap_start_tick);
             if (w->best_lap_ticks == 0 || lap_ticks < w->best_lap_ticks)
                 w->best_lap_ticks = lap_ticks;
             w->lap_start_tick = now;
         }
-        if (crossed && !peer_finished && w->lap < LAPS_PER_RACE) {
-            /* Mid-race lap: stay in CRUISE.  += not =, to preserve the up-to-
+        if (crossed && !peer_finished && w->sector < RACE_SECTORS) {
+            /* Mid-race sector boundary (a lap line when sector_ends_lap):
+             * stay in CRUISE.  += not =, to preserve the up-to-
              * 191-unit overshoot.  next_alien_pos drops by the same amount so
              * it and world_progress() fall together and every live alien's
              * camera-frame z needs no fixup; alien_seq drops by
-             * aliens_per_lap to hold the schedule invariant
-             *     next_alien_pos == ALIEN_Z_MARGIN + (alien_seq+1)*alien_gap
-             * so the same course position always draws the same LCG
-             * lateral.  Entities are deliberately NOT cleared: next lap's
+             * aliens_per_lap only at a lap line, so alien_seq is the
+             * alien's index within the LAP (the LCG seed): each sector of a
+             * lap draws different laterals, and every lap replays the same
+             * layout.  Invariant at a sector boundary (n = sector-in-lap
+             * - 1, 0-based):
+             *   next_alien_pos == ALIEN_Z_MARGIN + (alien_seq+1)*alien_gap
+             *                     - n*SECTOR_LENGTH
+             * (alien_gap divides SECTOR_LENGTH).  Entities are deliberately NOT cleared: next lap's
              * aliens are already on screen (see race_start). */
-            assert(w->next_alien_pos >= (uint16_t)LAP_LENGTH + ALIEN_Z_MARGIN);
-            w->lap++;
-            w->finish_dist    = S16(w->finish_dist + LAP_LENGTH);
-            w->next_alien_pos = U16W(w->next_alien_pos - LAP_LENGTH);
-            w->alien_seq      = U16W(w->alien_seq - w->aliens_per_lap);
+            assert(w->next_alien_pos >= (uint16_t)SECTOR_LENGTH + ALIEN_Z_MARGIN);
+            if (sector_ends_lap(w->sector))
+                w->alien_seq  = U16W(w->alien_seq - w->aliens_per_lap);
+            w->sector++;
+            w->finish_dist    = S16(w->finish_dist + SECTOR_LENGTH);
+            w->next_alien_pos = U16W(w->next_alien_pos - SECTOR_LENGTH);
         } else {
             w->race_ticks    = U16W(now - w->race_start_tick);
             w->race_finished = true;
@@ -651,15 +658,15 @@ static GameState state_crash(World *w, bool *flash)
  * ahead, so the next lap's aliens are already on screen when you cross. */
 static void race_start(World *w) {
     int i;
-    w->lap              = 1;
-    w->finish_dist       = LAP_LENGTH;
+    w->sector           = 1;
+    w->finish_dist       = SECTOR_LENGTH;
     w->race_finished     = false;
     w->gate_ready        = false;
     w->race_parity      ^= 1;
     w->alien_kills       = 0;                 /* per RACE, not per lap */
     w->cam_zspeed        = 0;                 /* frozen until GO (state_countdown) */
     w->alien_gap         = alien_gap(w->round);
-    w->aliens_per_lap    = U16W(LAP_LENGTH / w->alien_gap);  /* 1 divide/race */
+    w->aliens_per_lap    = U16W((SECTOR_LENGTH / w->alien_gap) << SECTOR_SHIFT);  /* 1 divide/race */
     w->next_alien_pos    = U16W(ALIEN_Z_MARGIN + w->alien_gap);
     w->alien_seq         = 0;
     w->mines_left        = MINES_PER_RACE;

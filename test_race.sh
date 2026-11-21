@@ -88,7 +88,7 @@ check_tx "$tmp/tx_ctl"
 # Crafted peer packet — progress=1500 (between drafting threshold FP_ONE=1024
 # and gate-handshake LAP_JOIN_MAX=2*FP_ONE=2048) so the ghost renders but
 # drafting does not alter the simulation speed vs the control run.
-# state=RS_CRUISE cam_x=1024 progress=1500 lap=1, no mine.
+# state=RS_CRUISE cam_x=1024 progress=1500 sector=1 (wire bits 0), no mine.
 printf '\201\110\000\000\135\146' > "$tmp/peer"
 
 : > "$tmp/tx_test"
@@ -118,7 +118,7 @@ echo "PASS: linux ascii (posix serial + remote player rendered)"
 # the autopilot's own pace scaled by the same factor.  The player's own
 # catch-up boost, once the bot's lead passes CATCHUP_REL_Z, narrows the gap
 # again but not before the ghost has come into view once).  Races are
-# LAPS_PER_RACE=5 laps long (race redesign plan), so the bot no longer needs
+# LAPS_PER_RACE=5 laps (x SECTORS_PER_LAP sectors) long, so the bot no longer needs
 # several gate cycles to get a shot off — it fires well within the very
 # first race, around FRAME 898 (measured; deterministic — the ascii
 # autopilot only holds FIRE and never presses Up, and its own cam_zspeed
@@ -135,7 +135,7 @@ echo "PASS: linux ascii (computer opponent renders and fires)"
 
 # ── Part 1c: PvP kill path ────────────────────────────────────────────────────
 # A crafted cruise-state peer sits 800 units ahead in the autopilot's lane
-# (cam_x=512=CAM_X_INIT, progress=800 → wire 800>>2=200), lap=1, no mine.
+# (cam_x=512=CAM_X_INIT, progress=800 → wire 800>>2=200), sector=1, no mine.
 # The autopilot fires continuously, so a missile must hit the ghost and the
 # next KILL_REPEAT=8 transmitted packets must carry the KILL bit (byte 0,
 # bit 3).

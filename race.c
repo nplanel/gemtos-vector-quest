@@ -92,11 +92,11 @@ static void race_set_mode(RaceState *rs, bool bot_enabled) {
 static void race_finish_reset(RaceState *rs) { rs->peer_finished = false; }
 
 /* joinable_launch — true for a peer/bot state our gate handshake may launch
- * alongside: freshly into lap 1 and not yet past LAP_JOIN_MAX.  Shared by the
+ * alongside: freshly into sector 1 and not yet past LAP_JOIN_MAX.  Shared by the
  * bot's player_going gate (local frame) and peer_gate_ok's RS_CRUISE clause
  * (remote frame) so the two mirror-image predicates cannot drift apart. */
-static inline bool joinable_launch(uint8_t st, uint8_t lap, uint16_t prog) {
-    return st == RS_CRUISE && lap == 1 && prog < (uint16_t)LAP_JOIN_MAX;
+static inline bool joinable_launch(uint8_t st, uint8_t sector, uint16_t prog) {
+    return st == RS_CRUISE && sector == 1 && prog < (uint16_t)LAP_JOIN_MAX;
 }
 
 /* race_acquire_remote — fill rs->remote for this frame: from bot_update()
@@ -119,9 +119,9 @@ static bool race_acquire_remote(RaceState *rs, World *w, uint8_t my_rs,
          * player — who then sits at the gate for an extra bot lap-cycle
          * before the desync-recovery fallback resyncs them. */
         bot_update(&rs->bot, &rs_in, &w->aliens,
-                   my_progress, w->lap, w->ps.cam_x, w->frame,
+                   my_progress, w->sector, w->ps.cam_x, w->frame,
                    my_rs == RS_READY ||
-                   joinable_launch(my_rs, w->lap, my_progress),
+                   joinable_launch(my_rs, w->sector, my_progress),
                    player_won);
         rs->remote = rs_in;
         rs->remote_live = true;
@@ -133,7 +133,17 @@ static bool race_acquire_remote(RaceState *rs, World *w, uint8_t my_rs,
     if (got)                                          { rs->remote_idle = 0; rs->rx_count++; }
     else if (rs->remote_idle < REMOTE_TIMEOUT_FRAMES) rs->remote_idle++;
     rs->remote_live = rs->remote_idle < REMOTE_TIMEOUT_FRAMES;
-    if (got) rs->remote = rs_in;
+    if (got) {
+        /* The wire carries (sector-1) & 7, decoded as 1..8: unwrap it to the
+         * sector nearest ours (peers are never 4 sectors apart).  At the gate
+         * our own sector is last race's, so unwrap against 1, where a
+         * launching peer sits (joinable_launch needs its exact sector). */
+        uint8_t  ref = (my_rs == RS_CRUISE || my_rs == RS_DEAD) ? w->sector : 1;
+        int16_t  d   = (int16_t)((rs_in.sector - ref) & 7);
+        int16_t  s   = ref + (d >= 4 ? d - 8 : d);
+        rs_in.sector = (uint8_t)(s < 1 ? 1 : s > RACE_SECTORS ? RACE_SECTORS : s);
+        rs->remote   = rs_in;
+    }
     return got;
 }
 
@@ -187,7 +197,7 @@ static void race_dead_reckon(RaceState *rs, bool got, int16_t rx_gap)
     if (got) {
         uint16_t prev = rs->peer_prog_rx;
         rs->peer_prog_rx = rs->remote.progress;
-        /* Only a forward step inside one lap measures a rate: a lap
+        /* Only a forward step inside one sector measures a rate: a sector
          * boundary resets progress to 0, and a gap wider than a beacon
          * interval straddles gameplay we never saw. */
         if (rs->remote.state == RS_CRUISE && rs->remote.progress > prev &&
@@ -243,7 +253,7 @@ static void race_apply_peer_events(RaceState *rs, GameState *state, World *w,
             /* HLINE_ZMIN, not muzzle_z: draw_remote_missile never
              * reads vis_z, but update_missiles advances it ×1.5 every
              * frame for every set it is given.  A peer behind us has
-             * peer_rel_z down to -LAP_LENGTH, so muzzle_z
+             * peer_rel_z down to -SECTOR_LENGTH, so muzzle_z
              * reaches -30699 and the ×1.5 left int16_t range on the
              * next frame.  Seeding it the way try_fire_missile does
              * makes "vis_z stays in [HLINE_ZMIN, GRID_ZFAR]" hold for
@@ -255,10 +265,10 @@ static void race_apply_peer_events(RaceState *rs, GameState *state, World *w,
     /* Incoming mine is a render-only event: our hit detection against it is
      * bot-only below, a real peer's hit arrives as their KILL bit instead.
      * Spawns at their current depth; peer_rel_z > 0 excludes someone
-     * behind us (can never matter) and < LAP_LENGTH excludes
+     * behind us (can never matter) and < SECTOR_LENGTH excludes
      * the clamp, where the true depth is unknown. */
     if (unlikely(rs->remote.mine && rs->peer_rel_z > 0 &&
-        rs->peer_rel_z < LAP_LENGTH)) {
+        rs->peer_rel_z < SECTOR_LENGTH)) {
         int i = free_slot(w->mines.alive, MINE_COUNT);
         if (i >= 0) {
             w->mines.x[i]     = rs->remote.cam_x;
@@ -332,7 +342,7 @@ static void race_send(RaceState *rs, const World *w, uint8_t my_rs,
         out.finished    = w->race_finished;
         out.mine        = dropped;
         out.race_parity = w->race_parity;
-        out.lap         = w->lap;
+        out.sector         = w->sector;
         out.cam_x       = w->ps.cam_x;
         out.progress    = my_progress;
         serial_send(&out);
@@ -373,7 +383,7 @@ static void race_place_ghost(RaceState *rs, bool remote_player_flag)
         (rs->remote_idle >= REMOTE_TIMEOUT_FRAMES && rs->test_solo) ||
         (rs->remote_live &&
          (rs->remote.state == RS_READY ||
-          joinable_launch(rs->remote.state, rs->remote.lap, rs->remote.progress)));
+          joinable_launch(rs->remote.state, rs->remote.sector, rs->remote.progress)));
 }
 
 /* race_update — the remote slot's per-frame update.  Plain static: at -Os,
@@ -387,8 +397,8 @@ static void race_update(RaceState *rs, GameState *state, bool remote_player_flag
 {
     int16_t cam_zspeed = w->cam_zspeed;
 
-    /* Per-lap race coordinate shared with the peer: how far down the course
-     * we are.  0 while not racing so both players start each lap level;
+    /* Per-sector race coordinate shared with the peer: how far down the course
+     * we are.  0 while not racing so both players start each sector level;
      * capped at the course length.  The crash stun is still racing: the
      * bot, the peer's alien removal (RS_DEAD) and its ghost estimate all
      * read it.  finish_dist can run negative for a
@@ -396,10 +406,10 @@ static void race_update(RaceState *rs, GameState *state, bool remote_player_flag
      * resets it), so 30720 - finish_dist can exceed INT16_MAX: the subtraction is done in
      * uint16 (defined wraparound, same sub.w) instead of signed 16-bit int,
      * which would be UB under -mshort.
-     * Emergent behaviour: combined with a `lap` field that keeps its
+     * Emergent behaviour: combined with a `sector` field that keeps its
      * race-end value while not racing, a peer sitting at the gate reports
-     * (lap=LAPS_PER_RACE, progress=0) — rel_depth() then saturates against
-     * whichever lap we're on, so the ghost hides and drafting is off, which
+     * (sector=RACE_SECTORS, progress=0) — rel_depth() then saturates against
+     * whichever sector we're on, so the ghost hides and drafting is off, which
      * is what we want, but it is accidental rather than checked here. */
     uint16_t my_progress = likely(*state == STATE_CRUISE || *state == STATE_CRASH)
         ? progress_clamp(world_progress(w)) : 0;
@@ -429,7 +439,7 @@ static void race_update(RaceState *rs, GameState *state, bool remote_player_flag
      * when the peer is silent.  Single source for the ghost, peer muzzle_z,
      * our missile-vs-ghost test, incoming mine placement, drafting, and the
      * HUD. */
-    rs->peer_rel_z = rel_depth(rs->remote.lap, rs->remote.progress, w->lap, my_progress);
+    rs->peer_rel_z = rel_depth(rs->remote.sector, rs->remote.progress, w->sector, my_progress);
 
     race_apply_peer_events(rs, state, w, prev_remote_state, got);
     race_resolve_hits(rs, state, w, cam_zspeed);
@@ -456,7 +466,7 @@ static void apply_speed_modifiers(World *w, const RaceState *rs, GameState state
      * THROTTLE_STEP (the bleed-off) or the two cancel and the cap is never
      * reached. */
     if (rs->ghost_show && rs->peer_rel_z > 0 && rs->peer_rel_z <= FP_ONE) {
-        int16_t cap = S16(zspeed_max_for_lap(w->lap) + DRAFT_ZSPEED_CAP);
+        int16_t cap = S16(zspeed_max_for_lap(sector_lap(w->sector)) + DRAFT_ZSPEED_CAP);
         w->cam_zspeed = S16(w->cam_zspeed + DRAFT_ZSPEED_STEP);
         if (w->cam_zspeed > cap) w->cam_zspeed = cap;
     }
@@ -469,7 +479,7 @@ static void apply_speed_modifiers(World *w, const RaceState *rs, GameState state
      *
      * The ceiling is the leader's lap, not ours: per-lap ceilings rise
      * (256/320/384), so against our own lap's ceiling a lapped player could
-     * never close.  This is the one caller passing a wire-decoded lap; the
+     * never close.  This is the one caller passing a wire-decoded sector; the
      * CAM_ZSPEED_MAX saturation in zspeed_max_for_lap bounds it, so the peak
      * is still CAM_ZSPEED_MAX + CATCHUP_ZSPEED_CAP (the OVER_CEILING asserts
      * hold).
@@ -481,8 +491,8 @@ static void apply_speed_modifiers(World *w, const RaceState *rs, GameState state
      * gap makes the same clamp pull speed back, and the chaser arrives in
      * the shootable band at the leader's pace. */
     if (rs->remote_live && rs->peer_rel_z >= CATCHUP_REL_Z) {
-        uint8_t lead_lap = rs->remote.lap > w->lap ? rs->remote.lap : w->lap;
-        int16_t cap = S16(zspeed_max_for_lap(lead_lap) + catchup_boost(rs->peer_rel_z));
+        uint8_t lead = rs->remote.sector > w->sector ? rs->remote.sector : w->sector;
+        int16_t cap = S16(zspeed_max_for_lap(sector_lap(lead)) + catchup_boost(rs->peer_rel_z));
         w->cam_zspeed = S16(w->cam_zspeed + CATCHUP_ZSPEED_STEP);
         if (w->cam_zspeed > cap) w->cam_zspeed = cap;
     }

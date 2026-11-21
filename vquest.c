@@ -229,7 +229,7 @@ static inline void draw_world_plane(const RenderFlags *rf, const World *w,
     if (gDebugOverlay) {
         /* Labels are unique so the ascii DBG lines are unambiguous.  'X'
          * has no glyph (draw.c never draws J/W/X) — 'C' (cam-x) stands in
-         * for it; the peer's lap and speed are 'A' and 'V' since ours own
+         * for it; the peer's sector and speed are 'A' and 'V' since ours own
          * 'L' and 'S'.  A '\n' starts the next row.  'N' is read as it is
          * drawn: the line count so far, overlay glyphs included.
          * Wire health, real-hardware triage (see serial.h): P climbing with
@@ -240,9 +240,9 @@ static inline void draw_world_plane(const RenderFlags *rf, const World *w,
          * One table, one dbg_item call: 14 calls cost ~110 B more. */
         static const char kDbgLabels[] = "SLZCF\nRADIPN\nBEV";
         const int16_t v[] = {
-            (int16_t)state, (int16_t)w->lap, w->cam_zspeed, w->ps.cam_x,
+            (int16_t)state, (int16_t)w->sector, w->cam_zspeed, w->ps.cam_x,
             w->finish_dist,
-            (int16_t)rs->remote.state, (int16_t)rs->remote.lap, rs->peer_rel_z,
+            (int16_t)rs->remote.state, (int16_t)rs->remote.sector, rs->peer_rel_z,
             rs->remote_idle, S16(rs->rx_count % 10000), 0 /* N */,
             S16(gSerialShort % 10000), S16(gSerialBadSum % 10000), rs->peer_speed,
         };
@@ -263,7 +263,7 @@ static inline void draw_world_plane(const RenderFlags *rf, const World *w,
     /* The finish line: alien-coloured, but a batch of its own (see
      * backend_draw_ground_lines). */
     lines_reset();
-    render_finish_line(rf->finish_line, w->finish_dist, w->ps.cam_x, w->z_phase);
+    render_finish_line(rf->finish_line && sector_ends_lap(w->sector), w->finish_dist, w->ps.cam_x, w->z_phase);
     uint16_t n = lines_count();
     gDebugLines = n;
     if (n) {
@@ -293,6 +293,8 @@ static inline void draw_alien_plane(const RenderFlags *rf, const World *w,
     }
     lines_reset();
     render_logo(rf->gate, w->angleY, w->angleX);
+    render_finish_arch(rf->finish_line && sector_ends_lap(w->sector),
+                       w->finish_dist, cam_x);
     if (likely(rf->aliens)) {
         for (i = 0; i < ALIEN_COUNT; i++)
             if (w->aliens.alive[i]) draw_alien(w->aliens.x[i], w->aliens.z[i], cam_x);
@@ -437,7 +439,7 @@ int main(int argc, char *argv[]) {
         .ps         = { CAM_X_INIT, 0, 0 },
         .cam_zspeed = CAM_ZSPEED_BASE,
         .round      = 1,
-        .lap        = 1,   /* race_update's rel_depth() runs even at the gate,
+        .sector     = 1,   /* race_update's rel_depth() runs even at the gate,
                              * before the first race_start(); every other field
                              * not named here starts at zero/dead: RACE_NONE,
                              * parity 0, not ready */
@@ -544,7 +546,7 @@ int main(int argc, char *argv[]) {
          * peer's KILL — all of the above. */
         on_state_edges(&w, &rs, prev_state, state);
 
-        hud_update_race(state != STATE_GATE, w.lap, w.mines_left);
+        hud_update_race(state != STATE_GATE, sector_lap(w.sector), w.mines_left);
 
         backend_set_flash(flash);
         w.prev_keys = keys;

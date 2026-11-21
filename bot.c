@@ -40,7 +40,7 @@ typedef struct {
     uint16_t lcg;
     bool     finished;
     uint8_t  race_parity; /* 1-bit, flips at every race launch               */
-    uint8_t  lap;         /* lap in race, 1..LAPS_PER_RACE                  */
+    uint8_t  sector;      /* sector in race, 1..RACE_SECTORS                */
     uint8_t  mines_left;  /* drops remaining this race                      */
     int8_t   mine_cooldown;
 } Bot;
@@ -50,7 +50,7 @@ typedef struct {
 static void bot_race_start(Bot *b) {
     b->progress      = 0;
     b->finished      = false;
-    b->lap           = 1;
+    b->sector        = 1;
     b->zspeed        = CAM_ZSPEED_BASE;
     b->mines_left    = MINES_PER_RACE;
     b->mine_cooldown = 0;
@@ -89,7 +89,7 @@ static void bot_finish(Bot *b) {
 /* bot_update — advance the bot one frame and emit its RemoteState.
  * aliens->z[] is in the *local* camera frame; my_progress - bot progress
  * converts it to the bot's frame for aiming (aliens are world-fixed).
- * player_going: local player is RS_READY, or has just launched into lap 1
+ * player_going: local player is RS_READY, or has just launched into sector 1
  * (joinable_launch) — gates the bot's own launch out of RS_READY, mirroring
  * the human gate handshake.
  * force_finish: the player just won the race — a real peer would apply the
@@ -98,7 +98,7 @@ static void bot_finish(Bot *b) {
  * needs this external push to lose immediately instead of racing on to its
  * own finish line. */
 static void bot_update(Bot *b, RemoteState *out,
-    AlienField *aliens, uint16_t my_progress, uint8_t my_lap, int16_t my_cam_x,
+    AlienField *aliens, uint16_t my_progress, uint8_t my_sector, int16_t my_cam_x,
     uint16_t frame, bool player_going, bool force_finish)
 {
     bool fire = false;
@@ -137,8 +137,8 @@ static void bot_update(Bot *b, RemoteState *out,
     case RS_CRUISE: {
         int16_t d;
         if ((frame & 31u) == 0) {
-            int16_t zmax = zspeed_max_for_lap(b->lap);
-            int16_t gap  = rel_depth(my_lap, my_progress, b->lap, b->progress);
+            int16_t zmax = zspeed_max_for_lap(sector_lap(b->sector));
+            int16_t gap  = rel_depth(my_sector, my_progress, b->sector, b->progress);
             /* Tapered like the player's catch-up boost
              * (apply_speed_modifiers), so the bot settles into shooting range
              * instead of blowing past at the full cap. */
@@ -153,12 +153,12 @@ static void bot_update(Bot *b, RemoteState *out,
             b->target_x = S16(((b->lcg >> 4) & 0x0FFF) - 2 * FP_ONE);
         }
         b->progress = U16W(b->progress + b->zspeed);
-        if (b->progress >= LAP_LENGTH) {
-            if (b->lap < LAPS_PER_RACE) {
-                /* Mid-race lap: preserve the overshoot (-=, not =0), same
+        if (b->progress >= SECTOR_LENGTH) {
+            if (b->sector < RACE_SECTORS) {
+                /* Mid-race sector: preserve the overshoot (-=, not =0), same
                  * reason as state_cruise's crossing branch. */
-                b->lap++;
-                b->progress = U16W(b->progress - LAP_LENGTH);
+                b->sector++;
+                b->progress = U16W(b->progress - SECTOR_LENGTH);
             } else {
                 bot_finish(b);
                 break;
@@ -167,7 +167,7 @@ static void bot_update(Bot *b, RemoteState *out,
         d = clamp16(S16(b->target_x - b->cam_x), BOT_STEER);
         b->cam_x = S16(b->cam_x + d);
         {
-            int16_t me_rel = rel_depth(my_lap, my_progress, b->lap, b->progress);
+            int16_t me_rel = rel_depth(my_sector, my_progress, b->sector, b->progress);
             int16_t dx     = abs16(S16(my_cam_x - b->cam_x));
             /* Occasional alien crash: the bot flies the same hazard field as
              * the player and usually threads through it, but clips ~1 in 4 of the
@@ -235,13 +235,13 @@ static void bot_update(Bot *b, RemoteState *out,
     out->cam_x       = b->cam_x;
     /* progress is reported only while racing, stun included — a stunned
      * serial peer keeps sending its real progress too, and a 0 here would
-     * swing peer_rel_z by up to a lap for the whole stun (marker, catch-up,
-     * alien bias).  Combined with a stale `lap` a 0 would be ambiguous, but
-     * at the gate `lap` reads the race-end value (see race_start) so
+     * swing peer_rel_z by up to a sector for the whole stun (marker, catch-up,
+     * alien bias).  Combined with a stale `sector` a 0 would be ambiguous, but
+     * at the gate `sector` reads the race-end value (see race_start) so
      * rel_depth() saturates and the ghost hides (and drafting is off) rather
      * than reporting a bogus depth. */
     out->progress    = (b->state == RS_CRUISE || b->state == RS_DEAD) ? b->progress : 0;
     out->finished    = b->finished;
     out->race_parity = b->race_parity;
-    out->lap         = b->lap;
+    out->sector      = b->sector;
 }

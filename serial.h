@@ -21,8 +21,9 @@
  *               bit 6 MINE event
  *   [1] (cam_x + 8192) >> 7      cam_x is clamped to ±CAM_X_LIMIT (tuning.h),
  *   [2] (cam_x + 8192) & 0x7F    so the biased value fits 14 bits
- *   [3] bits 0-2 lap-1 (0..7 -> laps 1..8), bits 3-6 (progress>>2) bits 12-9
- *   [4] (progress>>2) bits 8-2   per-lap progress in 4-unit steps so the
+ *   [3] bits 0-2 (sector-1) & 7 (decoded 1..8; race.c unwraps it to
+ *               the sector nearest ours, so peers must stay within 3 sectors), bits 3-6 (progress>>2) bits 12-9
+ *   [4] (progress>>2) bits 8-2   per-sector progress in 4-unit steps so the
  *   [5] bits 5-6 (progress>>2) bits 1-0, bits 0-4 checksum
  *
  * Checksum is the 8-bit sum of buf[0..4] plus buf[5] with its low 5 bits
@@ -44,8 +45,8 @@
 
 #define SERIAL_PKT_LEN 6
 
-/* progress is 13 bits on the wire; the course length must fit. */
-_Static_assert((LAP_LENGTH >> 2) < (1 << 13),
+/* progress is 13 bits on the wire; the sector length must fit. */
+_Static_assert((SECTOR_LENGTH >> 2) < (1 << 13),
                "progress field is 13 bits on the wire");
 
 void  serial_init(const char *send_path, const char *recv_path);
@@ -69,7 +70,7 @@ static inline void serial_pack(const RemoteState *rs, uint8_t buf[SERIAL_PKT_LEN
                        | (rs->mine ? 64 : 0));
     buf[1] = (uint8_t)((x >> 7) & 0x7F);
     buf[2] = (uint8_t)(x & 0x7F);
-    buf[3] = (uint8_t)(((rs->lap - 1) & 7) | (((p >> 9) & 0x0F) << 3));
+    buf[3] = (uint8_t)(((rs->sector - 1) & 7) | (((p >> 9) & 0x0F) << 3));
     buf[4] = (uint8_t)((p >> 2) & 0x7F);
     buf[5] = (uint8_t)((p & 3) << 5);
     s = (uint8_t)(buf[0] + buf[1] + buf[2] + buf[3] + buf[4] + buf[5]);
@@ -127,7 +128,7 @@ static inline bool serial_unframe(SerialFramer *f, uint8_t b, RemoteState *out)
     out->mine        = (f->buf[0] & 64) != 0;
     x = (uint16_t)(((uint16_t)f->buf[1] << 7) | f->buf[2]);
     out->cam_x       = (int16_t)(x - 8192);
-    out->lap         = (uint8_t)((f->buf[3] & 7) + 1);
+    out->sector      = (uint8_t)((f->buf[3] & 7) + 1);
     /* Clamp to the course length: a corrupt-but-framed packet could otherwise
      * carry progress > 32767, which consumers' (int16_t)progress reads as
      * negative and flips the ghost's relative depth. */

@@ -12,7 +12,7 @@
  *
  * Included by vquest.c ahead of render.c.  Depends only on vquest.h. */
 
-#include "vquest.h"   /* FP_ONE, LAP_LENGTH */
+#include "vquest.h"   /* FP_ONE, SECTOR_LENGTH */
 
 /* ── Camera speed and throttle ──────────────────────────────────────────── */
 #define CAM_X_INIT   ((int16_t)(FP_ONE / 2))   /* centered on the course, ±0.5 units */
@@ -72,7 +72,7 @@ _Static_assert(CAM_X_LIMIT < 8192, "cam_x must fit the wire's biased 14 bits");
  * off-screen no longer connects.  FP_ONE/4 was ~5x the visual silhouette and
  * produced invisible edge crashes. */
 #define PLAYER_HIT_TOL  ((int16_t)(FP_ONE / 8))
-/* Aliens spawn continuously along the whole lap: alien k sits at
+/* Aliens spawn continuously along the whole course: alien k sits at
  * world course position ALIEN_Z_MARGIN + (k+1)*alien_gap(round), a pure
  * function of (round, k) so both race peers materialize the identical field
  * independently of their own progress.  The margin keeps the first alien
@@ -83,7 +83,7 @@ _Static_assert(CAM_X_LIMIT < 8192, "cam_x must fit the wire's biased 14 bits");
  * in the ~10-unit spawn window, fitting comfortably within the 10 alien
  * slots (ALIEN_COUNT). */
 /* ALIEN_GAP_BASE = 3*FP_ONE (not the "natural" 7*FP_ONE/2): so that
- * LAP_LENGTH divides evenly by every reachable gap in the ramp,
+ * SECTOR_LENGTH divides evenly by every reachable gap in the ramp,
  * the alien layout replays identically lap to lap instead of drifting 2048
  * units every lap. */
 #define ALIEN_GAP_BASE   ((int16_t)(3 * FP_ONE))
@@ -95,11 +95,11 @@ _Static_assert(CAM_X_LIMIT < 8192, "cam_x must fit the wire's biased 14 bits");
  * divisibility the per-lap alien schedule relies on (see race_start's
  * aliens_per_lap and the crossing branch in physics.c) — these assertions
  * are the real product, not the comment. */
-_Static_assert(LAP_LENGTH % ALIEN_GAP_BASE == 0, "gap must divide the lap");
-_Static_assert(LAP_LENGTH % (ALIEN_GAP_BASE - ALIEN_GAP_STEP) == 0, "gap must divide the lap");
-_Static_assert(LAP_LENGTH % (ALIEN_GAP_BASE - 2 * ALIEN_GAP_STEP) == 0, "gap must divide the lap");
-_Static_assert(LAP_LENGTH % (ALIEN_GAP_BASE - 3 * ALIEN_GAP_STEP) == 0, "gap must divide the lap");
-_Static_assert(LAP_LENGTH % ALIEN_GAP_MIN == 0, "gap must divide the lap");
+_Static_assert(SECTOR_LENGTH % ALIEN_GAP_BASE == 0, "gap must divide the sector");
+_Static_assert(SECTOR_LENGTH % (ALIEN_GAP_BASE - ALIEN_GAP_STEP) == 0, "gap must divide the sector");
+_Static_assert(SECTOR_LENGTH % (ALIEN_GAP_BASE - 2 * ALIEN_GAP_STEP) == 0, "gap must divide the sector");
+_Static_assert(SECTOR_LENGTH % (ALIEN_GAP_BASE - 3 * ALIEN_GAP_STEP) == 0, "gap must divide the sector");
+_Static_assert(SECTOR_LENGTH % ALIEN_GAP_MIN == 0, "gap must divide the sector");
 /* Lateral drift: aliens steer toward whichever racer (local player or
  * opponent) is nearer, with a random jitter layered on top so the motion
  * reads as alive rather than a mechanical homing lock.  ACCEL is the
@@ -139,8 +139,8 @@ _Static_assert(LAP_LENGTH % ALIEN_GAP_MIN == 0, "gap must divide the lap");
  * bit (bot mines are resolved locally, same split as bot missiles). */
 #define MINES_PER_RACE       3
 #define MINE_DROP_COOLDOWN  50
-/* Our mines live one full lap before expiring: long enough for a chaser 20
+/* Our mines live one full sector before expiring: long enough for a chaser 20
  * units back to reach one, and -30944 min still fits int16. */
-#define MINE_DESPAWN_Z  (-(int16_t)LAP_LENGTH)
+#define MINE_DESPAWN_Z  (-(int16_t)SECTOR_LENGTH)
 
 #endif /* TUNING_H */
