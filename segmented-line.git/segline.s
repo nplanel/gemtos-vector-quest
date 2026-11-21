@@ -16,6 +16,7 @@
 ;
 ; vquest addition: exactly horizontal lines (dy == 0) skip the DDA and are
 ;  filled a word at a time (see .horizontal) — same pixels, ~10x faster.
+;  exactly vertical lines (dx == 0) likewise skip the DDA (see .vertical).
 ;
 ;
 ; To setup, call SegmentedLineSetup.
@@ -622,6 +623,12 @@ SegmentedLineOrig
 
 .upwardYMajor
 
+		tst.w	d2
+		bne.s	.upwardYMajor_notVertical
+		move.w	#-SegmentedLine_Pitch,d1
+		bra	.vertical
+.upwardYMajor_notVertical
+
 ;	d0	----XXXX	x0 & $f
 ;	d2	----XXXX	dx
 ;	d3	----YYYY	dy
@@ -872,6 +879,12 @@ CNTR		SET	CNTR-14
 		
 .downwardYMajor
 
+		tst.w	d2
+		bne.s	.downwardYMajor_notVertical
+		move.w	#SegmentedLine_Pitch,d1
+		bra	.vertical
+.downwardYMajor_notVertical
+
 ;	d0	----XXXX	x0 & $f
 ;	d2	----XXXX	dx
 ;	d3	----YYYY	dy
@@ -1027,6 +1040,34 @@ CNTR		SET	CNTR-8
 		ENDR
 .horizontal_fillEnd
 .horizontal_done
+		rts
+
+; vquest: exactly vertical line, entered from the YMajor paths.
+;	d0	x0 & $f
+;	d1	+/- SegmentedLine_Pitch
+;	d3	|dy|
+;	a0	ptr to word containing first pixel
+; Draws |dy|+1 rows: the remainder (n & 15) first, via a jump into the
+;  unrolled block, then n >> 4 full blocks.
+.vertical
+		move.w	#$8000,d4
+		lsr.w	d0,d4			; single-pixel mask
+		addq.w	#1,d3			; n rows
+		move.w	d3,d5
+		lsr.w	#4,d5			; full 16-row blocks
+		and.w	#15,d3
+		add.w	d3,d3
+		add.w	d3,d3
+		neg.w	d3
+		jmp	.vertical_end(pc,d3.w)	; run the last (n & 15) rows
+
+.vertical_rows
+		REPT	16			; 4 bytes each
+		or.w	d4,(a0)
+		add.w	d1,a0
+		ENDR
+.vertical_end
+		dbra	d5,.vertical_rows
 		rts
 
 		section	bss
