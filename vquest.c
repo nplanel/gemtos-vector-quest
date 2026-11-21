@@ -260,15 +260,19 @@ static inline void draw_world_plane(const RenderFlags *rf, const World *w,
     lines_seal();
     backend_draw_lines(gLines, lines_count());
 
-    /* The finish line: alien-coloured, but a batch of its own (see
-     * backend_draw_ground_lines). */
+    /* The finish line and its gates: alien-coloured, but a batch of their
+     * own (see backend_draw_axis_lines). */
     lines_reset();
-    render_finish_line(rf->finish_line && sector_ends_lap(w->sector), w->finish_dist, w->ps.cam_x);
+    {
+        bool lap_line = rf->finish_line && sector_ends_lap(w->sector);
+        render_finish_line(lap_line, w->finish_dist, w->ps.cam_x);
+        render_finish_arch(lap_line, w->finish_dist, w->ps.cam_x);
+    }
     uint16_t n = lines_count();
     gDebugLines = n;
     if (n) {
         lines_seal();
-        backend_draw_ground_lines(gLines, n);
+        backend_draw_axis_lines(gLines, n);
     }
 }
 
@@ -293,8 +297,6 @@ static inline void draw_alien_plane(const RenderFlags *rf, const World *w,
     }
     lines_reset();
     render_logo(rf->gate, w->angleY, w->angleX);
-    render_finish_arch(rf->finish_line && sector_ends_lap(w->sector),
-                       w->finish_dist, cam_x);
     if (likely(rf->aliens)) {
         for (i = 0; i < ALIEN_COUNT; i++)
             if (w->aliens.alive[i]) draw_alien(w->aliens.x[i], w->aliens.z[i], cam_x);

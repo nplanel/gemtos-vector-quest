@@ -429,15 +429,21 @@ typedef struct {
     int16_t y0, y1;      /* world rows, full width          */
     int16_t ay0, ay1;    /* alien rectangle: rows ...       */
     int16_t ax0, ax1;    /* ... by pixel columns            */
+    int16_t ly0, ly1;    /* rows the axis lines span        */
+    int16_t nl;          /* axis lines in gAxis[buffer]     */
 } DirtyRanges;
 
 static const DirtyRanges kDirtyClean = {
-    SCREEN_HEIGHT, -1, SCREEN_HEIGHT, -1, SCREEN_WIDTH, -1
+    SCREEN_HEIGHT, -1, SCREEN_HEIGHT, -1, SCREEN_WIDTH, -1, SCREEN_HEIGHT, -1, 0
 };
 static DirtyRanges gDirty[2] = {
-    { 0, SCREEN_HEIGHT - 1, SCREEN_HEIGHT, -1, SCREEN_WIDTH, -1 },
-    { 0, SCREEN_HEIGHT - 1, SCREEN_HEIGHT, -1, SCREEN_WIDTH, -1 },
+    { 0, SCREEN_HEIGHT - 1, SCREEN_HEIGHT, -1, SCREEN_WIDTH, -1, SCREEN_HEIGHT, -1, 0 },
+    { 0, SCREEN_HEIGHT - 1, SCREEN_HEIGHT, -1, SCREEN_WIDTH, -1, SCREEN_HEIGHT, -1, 0 },
 };
+/* The axis lines (backend_draw_axis_lines) each buffer holds, erased one by
+   one: x0 <= x1, y0 <= y1. */
+#define AXIS_MAX 12
+static Line gAxis[2][AXIS_MAX];
 /* The drawing buffer's ranges: swapped by backend_present along with the
    buffers, so the per-call merges below are plain d16(An) accesses. */
 static DirtyRanges *gDirtyDraw = &gDirty[0];   /* gDrawingBuffer starts as A */
@@ -472,10 +478,64 @@ void lines_x_range(const Line *l, int count,
     }
 }
 
+/* Plane 1 of word column c, rows row0..row0+nrows-1 (nrows >= 1): what a
+   vertical axis line drew there.  12 cycles a row (an unrolled
+   move.w d0,d16(a0) per row) where clear_planes_01_cols's computed jump
+   per row costs 38.  The first ((nrows-1) & 15) + 1 rows run from a jump
+   into the block, a0 biased back so the entry store lands on row0; the
+   block's offsets start at 160 so none assembles to a 2-byte (a0) form. */
+static void clear_plane1_col(void *buf, int16_t row0, int16_t nrows, int16_t c) {
+    int16_t  skip   = (int16_t)(15 - ((nrows - 1) & 15));   /* rows not run first */
+    int16_t  blocks = (int16_t)((nrows - 1) >> 4);
+    uint8_t *p = (uint8_t *)buf + (int32_t)(row0 - 1 - skip) * SCREEN_BYTES_PER_ROW
+               + (c << 3) + 2;
+    uint16_t zero = 0;
+    void    *entry;
+    __asm__ volatile(
+        "lea 1f(%%pc,%4.w),%2\n\t"
+        "jmp (%2)\n"
+        "1:\n\t"
+        "move.w %3,160(%0)\n\t"  "move.w %3,320(%0)\n\t"
+        "move.w %3,480(%0)\n\t"  "move.w %3,640(%0)\n\t"
+        "move.w %3,800(%0)\n\t"  "move.w %3,960(%0)\n\t"
+        "move.w %3,1120(%0)\n\t" "move.w %3,1280(%0)\n\t"
+        "move.w %3,1440(%0)\n\t" "move.w %3,1600(%0)\n\t"
+        "move.w %3,1760(%0)\n\t" "move.w %3,1920(%0)\n\t"
+        "move.w %3,2080(%0)\n\t" "move.w %3,2240(%0)\n\t"
+        "move.w %3,2400(%0)\n\t" "move.w %3,2560(%0)\n"
+        "2:\n\t"
+        ".if (2b - 1b) - 64\n\t"
+        ".error \"clear_plane1_col: stores are not 4 bytes each\"\n\t"
+        ".endif\n\t"
+        "lea 2560(%0),%0\n\t"
+        "dbra %1,1b"
+        : "+a"(p), "+d"(blocks), "=&a"(entry)
+        : "d"(zero), "d"((int16_t)(skip << 2))
+        : "memory");
+}
+
+/* Rows y0..y1 (none if y0 > y1) of plane 1 of word column c. */
+static void clear_col_span(int16_t y0, int16_t y1, int16_t c) {
+    if (y0 <= y1)
+        clear_plane1_col(gDrawingBuffer, y0, (int16_t)(y1 - y0 + 1), c);
+}
+
 /* Rows y0..y1 (none if y0 > y1) of the alien columns c0..c0+nc-1. */
 static void clear_alien_span(int16_t y0, int16_t y1, int16_t c0, int16_t nc) {
     if (y0 <= y1)
         clear_planes_01_cols(gDrawingBuffer, y0, (int16_t)(y1 - y0 + 1), c0, nc);
+}
+
+/* Rows ay0..ay1 of columns c0..c0+nc-1, less the world rows y0..y1 (empty
+   if y0 > y1) that clear_planes_01_rows already took. */
+static void clear_outside_rows(int16_t ay0, int16_t ay1, int16_t c0, int16_t nc,
+                               int16_t y0, int16_t y1) {
+    if (y0 > y1) {
+        clear_alien_span(ay0, ay1, c0, nc);
+    } else {
+        clear_alien_span(ay0, ay1 < y0 ? ay1 : (int16_t)(y0 - 1), c0, nc);
+        clear_alien_span(ay0 > y1 ? ay0 : (int16_t)(y1 + 1), ay1, c0, nc);
+    }
 }
 
 /* Last-lap alert box (backend_alert_glyphs, below). */
@@ -487,17 +547,30 @@ static int16_t  gAlertY = SCREEN_HEIGHT;   /* top row; SCREEN_HEIGHT = no alert 
 void backend_clear(void) {
     DirtyRanges *d = gDirtyDraw;
     int16_t y0 = d->y0, y1 = d->y1;
-    int16_t ay0 = d->ay0, ay1 = d->ay1;
+    int16_t ay0 = d->ay0, ay1 = d->ay1, ly0 = d->ly0, ly1 = d->ly1;
     if (y0 <= y1)
         clear_planes_01_rows(gDrawingBuffer, y0, (int16_t)(y1 - y0 + 1));
     if (ay0 <= ay1) {   /* the alien rows the full-width ones did not cover */
         int16_t c0 = (int16_t)(d->ax0 >> 4);
-        int16_t nc = (int16_t)((d->ax1 >> 4) - c0 + 1);
-        if (y0 > y1) {
-            clear_alien_span(ay0, ay1, c0, nc);
-        } else {
-            clear_alien_span(ay0, ay1 < y0 ? ay1 : (int16_t)(y0 - 1), c0, nc);
-            clear_alien_span(ay0 > y1 ? ay0 : (int16_t)(y1 + 1), ay1, c0, nc);
+        clear_outside_rows(ay0, ay1, c0, (int16_t)((d->ax1 >> 4) - c0 + 1), y0, y1);
+    }
+    {   /* each axis line: its row's word span, or its word column's rows */
+        const Line *l = gAxis[d != &gDirty[0]];
+        int16_t     n = d->nl;
+        for (; n > 0; n--, l++) {
+            int16_t c0 = (int16_t)(l->p0.x >> 4);
+            if (l->p0.y == l->p1.y) {           /* horizontal: one row */
+                clear_outside_rows(l->p0.y, l->p0.y, c0,
+                                   (int16_t)((l->p1.x >> 4) - c0 + 1), y0, y1);
+            } else {                             /* vertical: one column */
+                int16_t ly = l->p0.y, hy = l->p1.y;
+                if (y0 > y1) {
+                    clear_col_span(ly, hy, c0);
+                } else {
+                    clear_col_span(ly, hy < y0 ? hy : (int16_t)(y0 - 1), c0);
+                    clear_col_span(ly > y1 ? ly : (int16_t)(y1 + 1), hy, c0);
+                }
+            }
         }
     }
     *d = kDirtyClean;
@@ -505,7 +578,8 @@ void backend_clear(void) {
        the aliens, so in a race that is almost never (an empty range is
        SCREEN_HEIGHT..-1 and never overlaps). */
     if (unlikely((y0  <= gAlertY + 7 && y1  >= gAlertY) ||
-                 (ay0 <= gAlertY + 7 && ay1 >= gAlertY))) {   /* ~0.6k cycles */
+                 (ay0 <= gAlertY + 7 && ay1 >= gAlertY) ||
+                 (ly0 <= gAlertY + 7 && ly1 >= gAlertY))) {   /* ~0.6k cycles */
         uint16_t *a = gDrawingBuffer->w + gAlertOff;
         const uint16_t *p = gAlertBox;
         int16_t r;
@@ -660,10 +734,28 @@ void backend_draw_lines(const Line *lines, int count __attribute__((unused))) {
     SegmentedMultiLine(lines, gDrawingBuffer);
 }
 
-/* Plane 1, world rows: the finish line lies within the grid's rows, which
-   backend_draw_lines' full-width row clear already covers. */
-void backend_draw_ground_lines(const Line *lines, int count __attribute__((unused))) {
-    dirty_rows(gLinesYMin, gLinesYMax);
+/* Plane 1, recorded line by line so backend_clear erases each one alone:
+   a horizontal line costs one row of its word span, a vertical one plane 1
+   of its word column's rows (12 cycles a row), where the alien rectangle would take
+   every column of every row between them (~338 a row).  A slanted line, or
+   one past AXIS_MAX, falls back to the alien rectangle. */
+void backend_draw_axis_lines(const Line *lines, int count) {
+    DirtyRanges *d = gDirtyDraw;
+    Line        *a = gAxis[d != &gDirty[0]];
+    const Line  *l = lines;
+    for (; count > 0; count--, l++) {
+        int16_t x0 = l->p0.x, x1 = l->p1.x, y0 = l->p0.y, y1 = l->p1.y, t;
+        if (x0 > x1) { t = x0; x0 = x1; x1 = t; }
+        if (y0 > y1) { t = y0; y0 = y1; y1 = t; }
+        if ((x0 == x1 || y0 == y1) && d->nl < AXIS_MAX) {
+            Line *o = &a[d->nl++];
+            o->p0.x = x0; o->p0.y = y0; o->p1.x = x1; o->p1.y = y1;
+            if (y0 < d->ly0) d->ly0 = y0;
+            if (y1 > d->ly1) d->ly1 = y1;
+        } else {
+            dirty_alien(x0, y0, x1, y1);
+        }
+    }
     SegmentedMultiLine(lines, (uint8_t *)gDrawingBuffer + 2);
 }
 
