@@ -302,55 +302,6 @@ static void render_logo_caption(bool enabled) {
     append_logo_edges(LOGO_HELIX_EDGES, NUM_EDGES);
 }
 
-/*
- * Project and draw a ground-level rectangle: near crossbar at z_near,
- * far crossbar at z_far, lateral half-width x_half.
- * Near endpoints are clipped to y=SC_Y1 if they project below the screen.
- */
-static void draw_ground_strip(int16_t x_half, int16_t z_near, int16_t z_far,
-                               int16_t cam_x)
-{
-    assert(z_far >= HLINE_ZMIN && z_near < z_far);
-    /* Exact truncating division per endpoint — deliberately NOT the reciprocal
-     * idiom: the near endpoints must land on the same pixels as render_grid's
-     * exactly-divided verticals (strip edges sit on grid lines), and a
-     * truncated reciprocal drifts up to ~4px at finish-line z.  Quotient fit
-     * relies on the caller's z bounds (render_finish_line: z_near ≥
-     * GRID_ZNEAR, z_far = z_near + GRID_ZSTEP), not the assert above;
-     * divs16's debug assert catches a caller that violates them.  6 divs,
-     * per-frame, one strip at most — cheap. */
-    int16_t sxl_f = S16(SCREEN_WIDTH_HALF + divs16((-x_half - (int32_t)cam_x) * FOCAL, z_far));
-    int16_t sxr_f = S16(SCREEN_WIDTH_HALF + divs16(( x_half - (int32_t)cam_x) * FOCAL, z_far));
-    int16_t sy_f  = S16(SCREEN_HEIGHT_HALF + divs16((int32_t)CRUISE_ALT * FOCAL, z_far));
-    /* Near endpoint projections (int32 to allow off-screen values before clip) */
-    int32_t sxl_n = SCREEN_WIDTH_HALF + divs16((-x_half - (int32_t)cam_x) * FOCAL, z_near);
-    int32_t sxr_n = SCREEN_WIDTH_HALF + divs16(( x_half - (int32_t)cam_x) * FOCAL, z_near);
-    int32_t sy_n  = SCREEN_HEIGHT_HALF + divs16((int32_t)CRUISE_ALT * FOCAL, z_near);
-    /* Slide near endpoints up to y=SC_Y1 if below screen */
-    if (sy_n > SC_Y1) {
-        int16_t dy = S16((int32_t)sy_f - sy_n);
-        if (dy != 0) {
-            int16_t dt = S16(SC_Y1 - sy_n);
-            /* S16: the caller's z bounds keep every endpoint within ±2816
-             * of centre, so the differences fit int16 — and a 16x16 product
-             * is one muls.w, where an int32 operand calls __mulsi3. */
-            sxl_n += divs16((int32_t)S16(sxl_f - sxl_n) * dt, dy);
-            sxr_n += divs16((int32_t)S16(sxr_f - sxr_n) * dt, dy);
-        }
-        sy_n = SC_Y1;
-    }
-    int16_t sy_nc  = (int16_t)sy_n;
-    int16_t sy_fc  = CLAMP(sy_f,           SC_Y0, SC_Y1);
-    int16_t sxl_nc = CLAMP((int16_t)sxl_n, SC_X0, SC_X1);
-    int16_t sxr_nc = CLAMP((int16_t)sxr_n, SC_X0, SC_X1);
-    int16_t sxl_fc = CLAMP(sxl_f,          SC_X0, SC_X1);
-    int16_t sxr_fc = CLAMP(sxr_f,          SC_X0, SC_X1);
-    append_line(sxl_nc, sy_nc, sxr_nc, sy_nc);      /* Near crossbar */
-    append_line(sxl_fc, sy_fc, sxr_fc, sy_fc);      /* Far crossbar  */
-    append_line(sxl_nc, sy_nc, sxl_fc, sy_fc);      /* Left guide    */
-    append_line(sxr_nc, sy_nc, sxr_fc, sy_fc);      /* Right guide   */
-}
-
 /* draw_triangle — shared projector for the alien and remote-player triangles.
  * sy is the screen-space vertical centre (eye level for aliens; altitude-
  * projected for the remote player); apex_up flips the orientation so the two
@@ -528,72 +479,73 @@ static void draw_missile(int16_t vz)
 
 /* ── Per-element render helpers (each owns its enabled guard) ────────────── */
 
-/* render_finish_line — full-track-width ground band at the lap line.
- * Same grid-snap trick as the grid lines above.  z floor is GRID_ZNEAR
- * (not HLINE_ZMIN): with x_half = GRID_XHALF and |cam_x| ≤ CAM_X_LIMIT the
- * divs16 quotient (5120+6144)*128/512 = 2816 stays int16; at HLINE_ZMIN
- * it would overflow.  The band vanishes ~0.5 units before the camera
- * crosses it, which reads as passing under the ship. */
-/* GRID_ZSTEP is a power of two and the operand is provably positive here
- * (finish_dist >= 1, z_phase >= 0, so the sum is >= 1 - GRID_ZNEAR +
- * GRID_ZSTEP = 513), so the wrap is a mask.  Written as % on a signed value,
- * GCC has to emit the sign-correcting sequence a C modulo requires. */
+/* render_finish_line — one full-track-width ground line at the lap line's
+ * exact z, so it joins the feet of render_finish_arch's poles (same
+ * projection).  Off the grid it isn't drawn; near, it goes once it drops
+ * below the screen (z < ~2.3 units).  z >= GRID_ZNEAR keeps the x quotient
+ * int16: (GRID_XHALF + CAM_X_LIMIT) * FOCAL / GRID_ZNEAR = 2816. */
 static inline void render_finish_line(bool enabled, int16_t finish_dist,
-                                      int16_t cam_x,
-                                      int16_t z_phase) {
-    int16_t sz, rem;
-    if (!enabled || finish_dist <= 0 || finish_dist > GRID_ZFAR) return;
-    sz  = finish_dist;
-    rem = S16((sz + z_phase - GRID_ZNEAR + GRID_ZSTEP) & (GRID_ZSTEP - 1));
-    sz  = S16(sz - rem);
-    if (sz < GRID_ZNEAR) return;
-    draw_ground_strip(GRID_XHALF, sz, S16(sz + GRID_ZSTEP), cam_x);
+                                      int16_t cam_x) {
+    int16_t y, xl, xr;
+    if (!enabled || finish_dist < GRID_ZNEAR || finish_dist > GRID_ZFAR) return;
+    y = S16(SCREEN_HEIGHT_HALF + divs16((int32_t)CRUISE_ALT * FOCAL, finish_dist));
+    if (y > SC_Y1) return;
+    xl = S16(SCREEN_WIDTH_HALF + divs16((-GRID_XHALF - (int32_t)cam_x) * FOCAL, finish_dist));
+    xr = S16(SCREEN_WIDTH_HALF + divs16(( GRID_XHALF - (int32_t)cam_x) * FOCAL, finish_dist));
+    append_line(CLAMP(xl, SC_X0, SC_X1), y, CLAMP(xr, SC_X0, SC_X1), y);
 }
 
 /* render_finish_arch — a gate over the track at the lap line, so the line
- * can be seen from afar (the ground band is only a few pixels tall at range).
- * Two poles at x = +/-GRID_XHALF and a beam across their tops, each 1/4 unit
- * thick and drawn as two lines: the poles' outer edges rise from the ground
- * to the beam's top, half the camera altitude above the eye line
- * (CRUISE_ALT/2 = 1 unit), their inner edges to the beam's underside.  Drawn
- * at the line's exact z while it is on the grid: from GRID_ZFAR, where it
- * appears with the grid's far edge (any further it would stand on nothing),
- * down to ARCH_ZMIN, where the poles leave the screen and the ground band
- * takes over (z >= ARCH_ZMIN keeps every divs16 quotient int16:
- * (GRID_XHALF + CAM_X_LIMIT) * FOCAL / ARCH_ZMIN = 352).  The heights and the
- * thickness are shifts of the ground's drop below the eye line.
- * No clipper: append_line needs on-screen coordinates, so a beam line is
- * clamped in x (exact) and skipped when its y is off screen, a pole line is
- * clamped in y (exact) and skipped when its x is off screen.  The loops keep
- * it to two call sites of an out-of-line append_line (the inlined one is
- * ~100 B). */
-#define ARCH_ZMIN  ((int16_t)(4 * FP_ONE))
+ * can be seen from afar (the ground band is only a few pixels tall at range),
+ * plus ARCH_LEADS lead-in gates ARCH_LEAD_GAP apart before it, which stretch
+ * the approach out over the grid's short depth.
+ * A gate is three lines: two poles at x = +/-GRID_XHALF rising from the
+ * ground to a beam across their tops, half the camera altitude above the eye
+ * line (CRUISE_ALT/2 = 1 unit).  Each gate is drawn at its exact z while it
+ * is on the grid: from GRID_ZFAR, where it appears with the grid's far edge
+ * (any further it would stand on nothing), down to where it leaves: below
+ * z = 4 the poles have left the screen and only the beam is left, which the
+ * ship flies under at the lap line, down to ARCH_ZMIN where the beam leaves
+ * the top of the screen.  Lead-in gates stop at ARCH_LEAD_ZMIN, as their
+ * poles leave: more full-width beams cost frame overruns at 50 Hz.
+ * z >= ARCH_ZMIN keeps every divs16 quotient int16:
+ * (GRID_XHALF + CAM_X_LIMIT) * FOCAL / ARCH_ZMIN = 1408.
+ * No clipper: append_line needs on-screen coordinates, so the beam is
+ * clamped in x (exact) and skipped when its y is off screen, a pole is
+ * clamped in y (exact) and skipped when its x is off screen.  The pole loop
+ * keeps it to two call sites of an out-of-line append_line (the inlined one
+ * is ~100 B). */
+#define ARCH_ZMIN      ((int16_t)FP_ONE)
+#define ARCH_LEADS     2
+#define ARCH_LEAD_GAP  ((int16_t)(3 * FP_ONE))
+#define ARCH_LEAD_ZMIN ((int16_t)(4 * FP_ONE))
 #define ARCH_ON_X(x) ((x) >= SC_X0 && (x) <= SC_X1)
 _Static_assert(((int32_t)GRID_XHALF + CAM_X_LIMIT) * FOCAL / ARCH_ZMIN < 2048,
-               "arch x must stay in segline's coordinate range");
+               "arch x must stay in int16");
 static __attribute__((noinline)) void arch_line(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
     append_line(x0, y0, x1, y1);
 }
+static __attribute__((noinline)) void arch_gate(int16_t z, int16_t cam_x) {
+    int16_t sx[2], drop, yt, yg, i;
+    sx[0] = S16(SCREEN_WIDTH_HALF + divs16((-GRID_XHALF - (int32_t)cam_x) * FOCAL, z));
+    sx[1] = S16(SCREEN_WIDTH_HALF + divs16(( GRID_XHALF - (int32_t)cam_x) * FOCAL, z));
+    drop  = divs16((int32_t)CRUISE_ALT * FOCAL, z);             /* ground, below the eye */
+    yg    = S16(SCREEN_HEIGHT_HALF + drop);
+    yt    = S16(SCREEN_HEIGHT_HALF - (drop >> 1));              /* beam */
+    if (yg > SC_Y1) yg = SC_Y1;
+    if (yt >= SC_Y0)
+        arch_line(CLAMP(sx[0], SC_X0, SC_X1), yt, CLAMP(sx[1], SC_X0, SC_X1), yt);
+    else
+        yt = SC_Y0;                                             /* poles run off the top */
+    for (i = 0; i < 2; i++)
+        if (ARCH_ON_X(sx[i])) arch_line(sx[i], yt, sx[i], yg);
+}
 static inline void render_finish_arch(bool enabled, int16_t finish_dist,
                                       int16_t cam_x) {
-    int16_t sx[4], sy[2], drop, yg, i;
-    if (!enabled || finish_dist < ARCH_ZMIN || finish_dist > GRID_ZFAR) return;
-    sx[0] = S16(SCREEN_WIDTH_HALF + divs16((-GRID_XHALF - (int32_t)cam_x) * FOCAL, finish_dist));
-    sx[1] = S16(SCREEN_WIDTH_HALF + divs16(( GRID_XHALF - (int32_t)cam_x) * FOCAL, finish_dist));
-    drop  = divs16((int32_t)CRUISE_ALT * FOCAL, finish_dist);   /* ground, below the eye */
-    yg    = S16(SCREEN_HEIGHT_HALF + drop);
-    sx[2] = S16(sx[0] + (drop >> 3));                           /* inner edges: 1/4 unit */
-    sx[3] = S16(sx[1] - (drop >> 3));
-    sy[0] = S16(SCREEN_HEIGHT_HALF - (drop >> 1));              /* beam top          */
-    sy[1] = S16(sy[0] + (drop >> 3));                           /* beam underside    */
-    if (yg > SC_Y1) yg = SC_Y1;
-    for (i = 0; i < 2; i++)                                     /* beam */
-        if (sy[i] >= SC_Y0 && sy[i] <= SC_Y1)
-            arch_line(CLAMP(sx[0], SC_X0, SC_X1), sy[i], CLAMP(sx[1], SC_X0, SC_X1), sy[i]);
-    for (i = 0; i < 4; i++) {                                   /* poles: outer, then inner */
-        int16_t yt = sy[i >> 1] < SC_Y0 ? SC_Y0 : sy[i >> 1];   /* they run off the top */
-        if (yt <= yg && ARCH_ON_X(sx[i])) arch_line(sx[i], yt, sx[i], yg);
-    }
+    int16_t k, z;
+    if (!enabled) return;
+    for (k = 0, z = finish_dist; k <= ARCH_LEADS; k++, z = S16(z - ARCH_LEAD_GAP))
+        if (z >= (k ? ARCH_LEAD_ZMIN : ARCH_ZMIN) && z <= GRID_ZFAR) arch_gate(z, cam_x);
 }
 
 /* draw_world_plane / draw_alien_plane (the per-frame composition layer) live

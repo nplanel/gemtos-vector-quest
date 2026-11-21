@@ -263,7 +263,7 @@ static inline void draw_world_plane(const RenderFlags *rf, const World *w,
     /* The finish line: alien-coloured, but a batch of its own (see
      * backend_draw_ground_lines). */
     lines_reset();
-    render_finish_line(rf->finish_line && sector_ends_lap(w->sector), w->finish_dist, w->ps.cam_x, w->z_phase);
+    render_finish_line(rf->finish_line && sector_ends_lap(w->sector), w->finish_dist, w->ps.cam_x);
     uint16_t n = lines_count();
     gDebugLines = n;
     if (n) {

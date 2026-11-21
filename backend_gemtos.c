@@ -60,12 +60,10 @@ static bool gOpponentIsBot = true;
 /* Rebuild all 16 palette entries from current glow phase and flash state.
    Priority: HUD (plane 2) > remote (planes 0+1) > alien (plane 1)
              > grid (plane 0) > stars (plane 3).
-   Indices 3/11 (planes 0+1 both set) are the remote player — but the
-   start/finish line shares them: its edges are snapped onto the scrolling
-   grid's horizontal lines by design, so most of its pixels are also index 3.
-   With only two per-frame-cleared planes there are exactly three dynamic
-   colours; finish line and remote sharing the third (yellow/purple) is
-   accepted.  Grid×alien line crossings add isolated index-3 pixels too.
+   Indices 3/11 (planes 0+1 both set) are the remote player.  With only two
+   per-frame-cleared planes there are exactly three dynamic colours, so
+   plane-1 pixels over grid pixels show it too: grid×alien line crossings,
+   and the finish line on the frames it lands on a grid row — accepted.
    Called once at init and once per frame in backend_present(); the alien
    glow only steps every 2nd frame, so on the others nothing changed and the
    Setpalette trap is skipped. */
@@ -662,8 +660,8 @@ void backend_draw_lines(const Line *lines, int count __attribute__((unused))) {
     SegmentedMultiLine(lines, gDrawingBuffer);
 }
 
-/* Plane 1, world rows: the finish line's far crossbar can sit a few rows
-   above the grid, which the full-width row clear then takes too. */
+/* Plane 1, world rows: the finish line lies within the grid's rows, which
+   backend_draw_lines' full-width row clear already covers. */
 void backend_draw_ground_lines(const Line *lines, int count __attribute__((unused))) {
     dirty_rows(gLinesYMin, gLinesYMax);
     SegmentedMultiLine(lines, (uint8_t *)gDrawingBuffer + 2);

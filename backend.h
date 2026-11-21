@@ -22,9 +22,8 @@
    with a live serial peer): the same triangle is drawn into both planes, so
    the regular plane 0+1 clear erases it for free.  The logo's "ADN" caption,
    mines and peer missiles ride the same plane-0 re-draw (vquest.c's yellow
-   tail slice).  The start/finish line shares index 3 too (its edges ride
-   grid lines by design, so most of its pixels coincide with a grid-line
-   pixel), rendering in the opponent's colour as well — accepted. */
+   tail slice).  The finish line (plane 1) shows index 3 too on the frames
+   it lands on a grid row — accepted. */
 #define PAL_BG    0x000  /* black       — index 0                        */
 #define PAL_LINE  0x55F  /* light blue  — index 1  (plane 0, grid lines) */
 #define PAL_HUD   0x070  /* alien green — index 4  (plane 2, HUD)        */
