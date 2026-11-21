@@ -41,6 +41,8 @@ m68k cycles and bytes first. C, gnu99, `-mshort` (int is 16-bit), `-Os`.
 ## Hatari gotchas
 - Automated runs must be headless: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`
   and `--sound off --disable-video on`, as `perf_frames.sh` does.
+- Hatari never exits on a crash: pass `--run-vbls N` (exits after N emulated
+  VBLs) and grep the `--conout 2` output for EmuTOS's `Crash at text+XXXX`.
 - Console output is slow (~1 KB/s): keep ascii windows short; pipe through
   `tr -d '\r\000'` and use `grep -a`.
 - Never `pkill hatari` broadly (other instances may be running): kill only
