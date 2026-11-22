@@ -8,8 +8,13 @@
 # whether a peer packet arrives, so their frame logs must differ only in the
 # alien-plane lines (ALINES/ALINE) of the remote-player triangle.
 #
-# Part 1: vq-ascii      — game logic + POSIX serial transport.
-# Part 2: vq-ascii.tos  — TOS serial path end-to-end under hatari.
+# Part 1:  vq-ascii      — game logic + POSIX serial transport (static peer).
+# Part 1b: computer opponent (bot): ghost drawn, bot fires.
+# Part 1c: PvP kill path: our missile hits the ghost, KILL bits are sent.
+# Part 1d: mines — no automated test (see the note there).
+# Part 1e: off-grid anti-cheat: speed pinned to the minimum.
+# Part 1f: link-health indicator, via a live paced FIFO link.
+# Part 2:  vq-ascii.tos  — TOS serial path end-to-end under hatari.
 set -u
 
 MAX_FRAME=400
@@ -110,19 +115,15 @@ echo "PASS: linux ascii (posix serial + remote player rendered)"
 # chevron/digit glyphs (y 88-95 at OPP_MARK_TOP_Y, 190-197 at OPP_MARK_BOT_Y;
 # neither crosses y=100).
 # Longer window than MAX_FRAME: the bot is active from frame 0 (remote_idle
-# starts timed out) but waits BOT_WAIT_FRAMES=50 before the ready handshake
-# launches both players together; the ghost then needs time to open a gap
-# (avg somewhat above our constant 128) before it's within GRID_ZFAR — first
-# visible around FRAME 66 (measured; unchanged from the pre-speed-bump value
-# — CAM_ZSPEED_BASE/MAX/etc doubled together, so the gap-opening rate and
-# the autopilot's own pace scaled by the same factor.  The player's own
-# catch-up boost, once the bot's lead passes CATCHUP_REL_Z, narrows the gap
-# again but not before the ghost has come into view once).  Races are
-# LAPS_PER_RACE=5 laps (x SECTORS_PER_LAP sectors) long, so the bot no longer needs
-# several gate cycles to get a shot off — it fires well within the very
-# first race, around FRAME 898 (measured; deterministic — the ascii
-# autopilot only holds FIRE and never presses Up, and its own cam_zspeed
-# only ever moves via drafting/catch-up, never plain throttling).
+# starts timed out) but waits BOT_WAIT_FRAMES (bot.c) before the ready
+# handshake launches both players together; the ghost then needs time to open
+# a gap before it's within GRID_ZFAR.  The player's own catch-up boost, once
+# the bot's lead passes CATCHUP_REL_Z, narrows the gap again but not before
+# the ghost has come into view once.  Races are LAPS_PER_RACE laps (x
+# SECTORS_PER_LAP sectors) long, so the bot fires well within the very first
+# race (the ascii autopilot only holds FIRE and never presses Up, and its own
+# cam_zspeed only ever moves via drafting/catch-up, never plain throttling);
+# the window below is deterministic and leaves margin for that.
 # Linux-only segment, so the extra frames are cheap.
 BOT_MAX_FRAME=4500
 ./vq-ascii 0 $BOT_MAX_FRAME /dev/null /dev/null > "$tmp/bot.log" || die "vq-ascii bot run failed"
@@ -195,7 +196,7 @@ echo "PASS: linux ascii (missile kills the remote player, KILL bit broadcast)"
 # via `make test`'s 20000-frame soak.  What's left uncovered headlessly:
 # the *outgoing* path (backend_ascii.c's autopilot never presses KEY_DOWN)
 # and any visual/colour confirmation.  Both are manual `./vq-sdl` checks
-# (see the plan's Verification section for Commit 6).
+# There is no plan document for them.
 
 # ── Part 1e: off-grid anti-cheat ──────────────────────────────────────────────
 # Aliens/mines never spawn past GRID_XHALF (render.c), so parking outside it

@@ -290,7 +290,8 @@ gen_tables: gen_tables.c vquest.h dna_helix.h model_src.h
 
 # Regenerate dna_helix.h (manual step; the header is checked in so python3 is
 # not a build dependency).  Uses doublehelix6.stl if present, else the cached
-# measurement in the script.  Written via a temp file so a failed run cannot
+# measurement in the script (the STL is not a make dependency, so changing it
+# does not trigger this).  Written via a temp file so a failed run cannot
 # truncate the checked-in header.
 .PHONY: gen-dna
 gen-dna:
