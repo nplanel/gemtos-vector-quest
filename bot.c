@@ -28,7 +28,7 @@
  * bot easy.  Measured ~0.4 slips per race with a full-throttle autopilot
  * (1/2 odds gave ~0.8, 1/8 gave ~0.14); raise the mask to make it rarer. */
 #define BOT_CRASH_TOL       ((int16_t)(FP_ONE / 2))
-#define BOT_CRASH_ODDS_MASK 3          /* (lcg & MASK)==0 clips: 3 => ~1/4       */
+#define BOT_CRASH_ODDS_MASK 3          /* ((lcg>>8) & MASK)==0 clips: 3 => ~1/4 */
 
 typedef struct {
     uint8_t  state;      /* RS_*                              */
@@ -147,7 +147,7 @@ static void bot_update(Bot *b, RemoteState *out,
             b->lcg = LCG_STEP(b->lcg);
             /* Sit at or a hair under the ceiling every re-roll (zmax-16..zmax+14,
              * clamped) so the player can never simply out-throttle it. */
-            b->zspeed = S16(zmax - 16 + (b->lcg & 31));
+            b->zspeed = S16(zmax - 16 + ((b->lcg >> 8) & 31));
             if (b->zspeed < CAM_ZSPEED_MIN) b->zspeed = CAM_ZSPEED_MIN;
             if (b->zspeed > zmax) b->zspeed = zmax;
             b->target_x = S16(((b->lcg >> 4) & 0x0FFF) - 2 * FP_ONE);
@@ -182,7 +182,7 @@ static void bot_update(Bot *b, RemoteState *out,
                                            S16(b->zspeed >> 1), BOT_CRASH_TOL);
                 if (hi >= 0) {
                     b->lcg = LCG_STEP(b->lcg);
-                    if ((b->lcg & BOT_CRASH_ODDS_MASK) == 0) {
+                    if (((b->lcg >> 8) & BOT_CRASH_ODDS_MASK) == 0) {
                         aliens->alive[hi] = false;
                         bot_kill(b);
                     }
