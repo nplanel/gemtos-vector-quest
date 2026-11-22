@@ -259,7 +259,7 @@ static void update_alien_spawns(World *w, uint16_t my_progress,
  * window and re-trigger the instant the stun timer expires and the state
  * briefly reads STATE_CRUISE again, permanently locking the game in
  * STATE_CRASH. */
-static bool field_hit_player(int16_t *x, int16_t *z, bool *alive, int n,
+static inline __attribute__((always_inline)) bool field_hit_player(int16_t *x, int16_t *z, bool *alive, int n,
                              int16_t cam_x, int16_t cam_zspeed, int16_t tol)
 {
     int i;
@@ -275,7 +275,7 @@ static bool field_hit_player(int16_t *x, int16_t *z, bool *alive, int n,
 
 /* field_scroll — advance all live entities toward the camera each frame,
  * freeing any that have crossed the despawn depth so their slots recycle. */
-static void field_scroll(int16_t *z, bool *alive, int n,
+static inline __attribute__((always_inline)) void field_scroll(int16_t *z, bool *alive, int n,
                          int16_t cam_zspeed, int16_t despawn_z)
 {
     int i;
@@ -307,7 +307,7 @@ static bool alien_hit_player(World *w)
  * as an opponent's missile already does via update_missiles.  dz is 32-bit:
  * racer_z reaches ±SECTOR_LENGTH, so a->z[i] - racer_z can exceed int16
  * before the range test rejects it. */
-static int alien_crash_index(const AlienField *a, int16_t racer_z,
+static inline __attribute__((always_inline)) int alien_crash_index(const AlienField *a, int16_t racer_z,
                              int16_t racer_x, int16_t z_half, int16_t x_tol)
 {
     int i;
@@ -509,9 +509,10 @@ static void update_missiles(int16_t cam_zspeed, MissileSet *m, AlienField *a,
  *   us at rel_z = 1 (their missiles fly forward, so they reach us only from
  *   behind).
  *
- * Plain static, like mines_hit_ghost and bot_update: forcing noinline on the
- * three measured +40 B and +1.2k cycles/frame at -Os. */
-static bool missiles_hit_ghost(int16_t cam_zspeed,
+ * always_inline (measured 2026-11-22 with field_hit_player, field_scroll and
+ * alien_crash_index: -1.9k cycles/frame in cruise together, +32 B); noinline
+ * was +1.2k worse.  mines_hit_ghost and bot_update stay plain static. */
+static inline __attribute__((always_inline)) bool missiles_hit_ghost(int16_t cam_zspeed,
     MissileSet *m, int16_t ghost_x, int16_t rel_z, int16_t min_tol)
 {
     int mi;
