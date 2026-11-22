@@ -175,13 +175,18 @@ static void draw_countdown_text(int16_t remaining) {
         draw_text("GO", COUNTDOWN_X_GO, COUNTDOWN_Y, &kFontBig);
 }
 
-/* draw_lap_text — "LAP n" flashed for one countdown step after each lap
- * line, same font and row as 3/2/1/GO.  Span: 3 glyphs + space + digit =
- * 3*20 + 6 + 16 = 82 px, centred on x=160 at 119. */
-#define LAP_TEXT_X 119
+/* draw_lap_text — "LAP n" (or "FINAL LAP" on the last lap) flashed for
+ * one countdown step after each lap line, same font and row as 3/2/1/GO.
+ * Spans centred on x=160: "LAP n" 3*20 + 6 + 16 = 82 px at 119,
+ * "FINAL LAP" 7*20 + 6 + 16 = 162 px at 79. */
+#define LAP_TEXT_X   119
+#define FINAL_TEXT_X  79
 static void draw_lap_text(uint8_t lap) {
-    draw_number(lap, draw_text("LAP ", LAP_TEXT_X, COUNTDOWN_Y, &kFontBig),
-                COUNTDOWN_Y, &kFontBig);
+    if (lap == LAPS_PER_RACE)
+        draw_text("FINAL LAP", FINAL_TEXT_X, COUNTDOWN_Y, &kFontBig);
+    else
+        draw_number(lap, draw_text("LAP ", LAP_TEXT_X, COUNTDOWN_Y, &kFontBig),
+                    COUNTDOWN_Y, &kFontBig);
 }
 
 /* Debug overlay (D key): toggled in main, drawn in draw_world_plane (grid
