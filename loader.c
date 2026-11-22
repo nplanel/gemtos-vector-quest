@@ -96,7 +96,7 @@ int main(int argc, char *argv[])
     }
     Supexec(snd_play_supervisor);
 
-    void snd_silence(void) { write_psg(7, 0b00111111); }
+    void snd_silence(void) { write_psg(7, 0b01111111); }
     void snd_stop_supervisor(void) {
         void (**q)(void) = (void(**)(void))*_vblqueue;
         for (short i = 0; i < *nvbls; i++) {
