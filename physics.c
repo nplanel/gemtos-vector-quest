@@ -351,9 +351,9 @@ static void update_alien_drift(AlienField *a, uint16_t frame, int16_t my_x,
         }
 
         /* Final approach (ALIEN_DRIFT_LOCK_FRAMES): no more homing, the
-         * drift dies out.  vx >> 1 floors, so -1 still reaches 0. */
+         * drift dies out.  vx / 2 truncates toward zero, so +-1 reach 0. */
         if (d < lock_z) {
-            vx = S16(a->vx[i] - (a->vx[i] >> 1));
+            vx = a->vx[i] / 2;
             a->vx[i] = vx;
             a->x[i]  = clamp16(S16(a->x[i] + vx), ALIEN_DRIFT_X_LIMIT);
             continue;
