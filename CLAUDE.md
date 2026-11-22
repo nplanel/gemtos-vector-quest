@@ -6,9 +6,9 @@ m68k cycles and bytes first. C, gnu99, `-mshort` (int is 16-bit), `-Os`.
 
 ## Layout
 - Unity build: `main_gemtos.c` / `main_sdl.c` / `main_ascii.c` / `main_ascii_tos.c`
-  each `#include` a backend + `vquest.c`, which includes `draw.c`, `render.c`,
-  `physics.c`, `bot.c`, `race.c`, `hud.c`, `stars.c`, `credits.c`. Never add these
-  as separate objects.
+  each `#include` `backend.h`, `draw.c`, `hud.c`, `stars.c`, `credits.c`, a serial
+  file and a backend, then `vquest.c`, which includes `render.c`, `physics.c`,
+  `bot.c`, `race.c`. Never add these as separate objects.
 - `vquest.c` main loop + per-frame composition; `vquest.h` shared types/constants;
   `tuning.h` gameplay constants.
 - `physics.c` state machines (gate/countdown/cruise/crash), aliens, mines,
@@ -20,16 +20,20 @@ m68k cycles and bytes first. C, gnu99, `-mshort` (int is 16-bit), `-Os`.
   buffer, dirty-range clears, IKBD ISR, palette glow, YM sound.
   `segmented-line.git/` asm line rasterizer.
 - `serial.h` 6-byte race packet format; `atari_serial.c` / `posix_serial.c`.
-- `loader.c` + `lz4_normal.s`: AUTO loader that unpacks `vquest.lz4`.
+- `loader.c` + `lz4_normal.s`: AUTO and desktop `.LZ4` launcher that unpacks
+  `vquest.lz4`. `atari_common.h`: PSG/YM/screen helpers shared with the loader.
+- `glow.h` palette glow tables; `narrow.h` `S16`/`U16W`/`S16W` checked narrowing.
 - Generated: `gen_tables.c` → `gen_tables.h` (sine, model), `gen_snd.c` →
-  `snd_data.h` (music from `sound/*.ym`).
+  `snd_data.h` (music from `sound/*.ym`). `model_src.h` / `dna_helix.h` (from
+  `gen_dna_helix.py`, `make gen-dna`) are the logo source model.
 
 ## Build / test / measure
 - Toolchain: m68k-atari-mint-gcc and vasm on `PATH`; libcmini at `../libcmini`
   by default (override with `LIBCMINI_DIR`).
-- `make all` — everything (-Werror). `make run` / `make floppy` for hatari.
-- `make test` (~1 min, ascii + hatari) and `make test-race` (`test_race.sh`,
-  2-player serial). Both must pass.
+- `make all` — everything (-Werror). Others: `run`, `floppy`, `run-loader`,
+  `sfxtest SFX=x.ym`, `race-*` / `race-net-*` (`NET_HOST=<host>`), `gen-dna`.
+- `make test` (~1 min, ascii + hatari; includes `make test-race`, i.e.
+  `test_race.sh`, 2-player serial) must pass.
 - `make perf` / `make perf60` — cycles/frame per GameState under hatari
   (`perf_frames.sh`; CRUISE is the figure that matters). For A/B, build the
   base commit in a temporary `git worktree` and run both.
