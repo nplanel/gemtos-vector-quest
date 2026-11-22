@@ -41,7 +41,8 @@ LDFLAGS_LINUX = -fsanitize=address,undefined
 SDL_CFLAGS = $(shell pkg-config --cflags sdl2)
 SDL_LIBS   = $(shell pkg-config --libs sdl2)
 
-# clipline.o intentionally not linked: ClipLine has no caller (≈1KB dead code).
+# segmented-line.git/clipline.s and usage.s are upstream reference only: ClipLine
+# has no caller (≈1KB dead code), so there is no rule to assemble it.
 OBJS_ASM = segline.o
 
 # ── Shared compile/link recipes ────────────────────────────────────────────────
@@ -324,9 +325,6 @@ main_ascii_tos.o: main_ascii_tos.c gen_tables.h
 # ── Assembly rules ─────────────────────────────────────────────────────────────
 
 segline.o: segmented-line.git/segline.s
-	$(VASM) $(VASMFLAGS) $< -o $@
-
-clipline.o: segmented-line.git/clipline.s
 	$(VASM) $(VASMFLAGS) $< -o $@
 
 lz4_normal.o: lz4_normal.s
