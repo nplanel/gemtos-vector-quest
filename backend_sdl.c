@@ -1,3 +1,9 @@
+/* backend_sdl.c — SDL2 debug backend (Linux): the same backend.h contract as
+ * backend_gemtos.c, drawn with SDL line calls.  Planes are emulated by
+ * painter's order and the glow palette (glow.h); keyboard and an optional
+ * joystick supply the keys, and sound is a stub.  Unity-included by main_sdl.c
+ * after posix_serial.c. */
+
 #include <SDL2/SDL.h>
 #include <assert.h>
 #include <fcntl.h>
@@ -183,7 +189,6 @@ void backend_draw_lines(const Line *lines, int count) {
     }
 }
 
-/* Plane 1: alien/missile lines drawn after grid (plane 0) so they appear on top. */
 bool backend_credits_blit(void) { return false; }
 void backend_draw_credits(const Line *lines, int count) { backend_draw_lines(lines, count); }
 bool backend_gate_text_blit(uint16_t key __attribute__((unused))) { return false; }
@@ -191,6 +196,7 @@ void backend_gate_text_begin(uint16_t key __attribute__((unused))) {}
 void backend_draw_gate_text(const Line *lines, int count) { backend_draw_alien_lines(lines, count); }
 void backend_draw_axis_lines(const Line *lines, int count) { backend_draw_alien_lines(lines, count); }
 
+/* Plane 1: alien/missile lines drawn after grid (plane 0) so they appear on top. */
 void backend_draw_alien_lines(const Line *lines, int count) {
     uint16_t i;
     {
@@ -203,13 +209,13 @@ void backend_draw_alien_lines(const Line *lines, int count) {
                            lines[i].p1.x, lines[i].p1.y);
 }
 
-/* Remote-player lines: drawn after the alien batch, so the opponent-coloured
- * copy exactly overdraws the alien-coloured copy of the same triangle
- * (planes are emulated by painter's order here — index 3 on Atari). */
 void backend_draw_marker_glyph(uint8_t g, int16_t x, int16_t y) {
     font_draw(kGlyphSegs[g], x, y, &kFontSml);
 }
 
+/* Remote-player lines: drawn after the alien batch, so the opponent-coloured
+ * copy exactly overdraws the alien-coloured copy of the same triangle
+ * (planes are emulated by painter's order here — index 3 on Atari). */
 void backend_draw_remote_lines(const Line *lines, int count, bool bot) {
     uint16_t i;
     {
@@ -255,8 +261,8 @@ uint8_t backend_get_keys(void) {
         Sint16 ay = SDL_JoystickGetAxis(gJoystick, 1);
         if (ax < -DEAD) m |= KEY_LEFT;
         if (ax >  DEAD) m |= KEY_RIGHT;
-        if (ay < -DEAD) m |= KEY_UP;    /* pull back  → nose up   (aviation) */
-        if (ay >  DEAD) m |= KEY_DOWN;  /* push fwd   → nose down (aviation) */
+        if (ay < -DEAD) m |= KEY_UP;    /* push fwd  → throttle up   */
+        if (ay >  DEAD) m |= KEY_DOWN;  /* pull back → brake         */
         if (SDL_JoystickGetButton(gJoystick, 0)) m |= KEY_FIRE;
     }
     return m;

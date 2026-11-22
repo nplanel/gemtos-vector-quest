@@ -2,7 +2,8 @@
  *
  * Platform-common serial for Atari builds; unity-included by main_gemtos.c
  * and main_ascii_tos.c before the backend.  Kept out of atari_common.h so the
- * loader does not carry it.
+ * loader does not carry it.  Also supplies platform_frame_pace() (a no-op),
+ * which only the ascii backend calls.
  *
  * AUX (BIOS device 1) is the MFP USART; TOS drives it interrupt-driven with
  * 256-byte iorec buffers, so Bconout just queues bytes and traps put us in

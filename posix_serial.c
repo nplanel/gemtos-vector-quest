@@ -3,6 +3,8 @@
  * Platform-common serial for Linux builds; unity-included by main_sdl.c and
  * main_ascii.c before the backend.  Paths come from argv (vquest.c main):
  * named pipes for live play, regular files for deterministic tests.
+ * Also supplies platform_frame_pace() (VQ_FRAME_MS pacing), which only the
+ * ascii backend calls.
  */
 
 #include <fcntl.h>

@@ -3,9 +3,10 @@
  * the player-mode box with its link-health indicator, the race readout
  * (lap, mines left) and the refresh-rate indicator.
  *
- * Font: single-stroke vector, 5-column × 8-row unit grid (x:0-4, y:0-7),
- * 4px per unit → 16×28px per cell.  Retro-futurist style: geometric,
- * 45°/90° strokes only, chamfered corners on enclosed shapes.
+ * Font: single-stroke vector, 5-column × 8-row unit grid (x:0-4, y:0-7) of
+ * draw.c's Seg glyphs, drawn at x4 / x2 / x1 (kFontBig / kFontMed /
+ * kFontSml).  Retro-futurist style: geometric, chamfered corners on enclosed
+ * shapes.
  *
  * Layout:
  *   Title    — rows TITLE_Y0 .. TITLE_Y0+CELL_H-1  (centred)
@@ -14,6 +15,8 @@
  *   Race     — row  RACE_Y
  */
 
+/* Redundant under the unity build (main_*.c and vquest.c already pulled these
+ * in); kept so editors and tools can resolve the names. */
 #include <stddef.h>
 #include "backend.h"
 #include "vquest.h"   /* LINK_*, LAPS_PER_RACE */
@@ -98,6 +101,9 @@ static int16_t subletter_ox(int8_t idx) {
 }
 
 
+/* hud_draw_letter — draw title character i at its slot (big font) straight
+ * into the HUD plane.  Returns 1 if it drew a glyph, 0 for the space, so the
+ * intro reveal can skip its pause on spaces. */
 static int hud_draw_letter(int8_t i) {
     if (kTitle[i] != ' ') {
         draw_char(glyph_for(kTitle[i]), letter_ox(i), TITLE_Y0, &kFontBig);
@@ -106,6 +112,8 @@ static int hud_draw_letter(int8_t i) {
     return 0;
 }
 
+/* hud_draw_subletter — the same for subtitle character i (small font); 0 for
+ * a space or an index past the subtitle's end. */
 static int hud_draw_subletter(int8_t i) {
     if (i >= HUD_NSUB || kSubSegs[i] == NULL) return 0;
     draw_char(kSubSegs[i], subletter_ox(i), SUBTITLE_Y0, &kFontSml);
@@ -118,7 +126,7 @@ static int hud_draw_subletter(int8_t i) {
  * x/w, which is why the row starts at x=32 rather than the title's x=46.
  *
  * Mode label + link icon share one box (x 32..128) and redraw together: the
- * icon sits 5 px after the longest text so it reads as part of "2 PLAYERS",
+ * icon sits ~13 px after the longest text so it reads as part of "2 PLAYERS",
  * and link transitions are rare enough that redrawing the text is free.
  * The icon is a 2-player thing only: absent in 1 player, and always present
  * in 2 players — bare end caps while no peer is heard, a broken chain for a
@@ -128,7 +136,7 @@ static int hud_draw_subletter(int8_t i) {
 #define MODE_BOX_X    32
 #define MODE_BOX_W    96
 #define MODE_BOX_H     8
-#define LINK_X0      109    /* "2 PLAYERS F1" ends at x=103 */
+#define LINK_X0      109    /* "2 PLAYERS F1" ends at x~96 */
 #define LINK_X1      122
 #define LINK_Y        37
 
@@ -139,6 +147,10 @@ static void draw_small_text(const char *s, int16_t x, int16_t y) {
     hud_flush();
 }
 
+/* hud_draw_mode — redraw the mode box: the label and, in 2-player, the link
+ * icon for link_state (LINK_NONE: end caps only; LINK_OK: solid chain;
+ * LINK_BAD: broken chain).  Also reports the state to the text backend via
+ * backend_hud_note. */
 static void hud_draw_mode(bool one_player, uint8_t link_state) {
     backend_hud_clear_rect(MODE_BOX_X, MODE_TEXT_Y, MODE_BOX_W, MODE_BOX_H);
     draw_small_text(one_player ? "1 PLAYER F1" : "2 PLAYERS F1", MODE_TEXT_X, MODE_TEXT_Y);
@@ -268,6 +280,7 @@ static void hud_update_race(bool show, uint8_t lap, uint8_t mines_left) {
 #define HZ_BOX_W     48
 #define HZ_BOX_H      8
 
+/* hud_draw_hz — redraw the "50HZ F2" / "60HZ F2" box for refresh rate hz. */
 static void hud_draw_hz(uint8_t hz) {
     backend_hud_clear_rect(HZ_BOX_X, HZ_TEXT_Y, HZ_BOX_W, HZ_BOX_H);
     char s[8];

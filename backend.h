@@ -1,6 +1,11 @@
 #ifndef BACKEND_H
 #define BACKEND_H
 
+/* backend.h — the contract between the game (vquest.c and friends) and a
+ * display/input/sound backend (backend_gemtos.c, backend_sdl.c,
+ * backend_ascii.c), plus the shared Line/HudGlyph types, key bits, the plane
+ * and palette map and the SND_* slots.  Included first by every main_*.c. */
+
 #include <stdint.h>
 #include <stdbool.h>
 

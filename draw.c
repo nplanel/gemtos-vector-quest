@@ -1,5 +1,6 @@
 /* draw.c — shared line buffer, vector font data, and font drawing.
- * Unity-included from main_*.c; not a standalone translation unit. */
+ * Owns gLines (the one batch buffer every drawing step fills) and the Seg and
+ * Font types.  Unity-included from main_*.c; not a standalone translation unit. */
 
 #include <assert.h>
 #include <stddef.h>
@@ -7,10 +8,10 @@
 #include <string.h>
 #include "backend.h"
 
-/* Measured peaks per batch (20,000 autopiloted frames, bot and nobot,
- * 2026-10-16): the gate credits, a batch of their own, 300 lines (~65
- * glyphs; see draw_credits); the world batch with the debug overlay 228;
- * the alien batch 116 (the gate logo); a gate text group 79.  Re-measure
+/* Measured peaks per batch (20,000 autopiloted frames, bot and nobot, debug
+ * overlay on, 2026-11-22): the gate credits, a batch of their own, 300 lines
+ * (~65 glyphs; see draw_credits); the world batch with the debug overlay 234;
+ * the alien batch 116 (the gate logo); a gate text group 90.  Re-measure
  * before adding anything to the credits or the overlay.  Overflow is silent
  * in the shipping build (append_line drops the excess), so it shows up as a
  * truncated readout, not a crash; the Linux builds assert on it. */
@@ -310,6 +311,9 @@ static const Seg *glyph_for(char c) {
     return NULL;   /* ' ' and anything unknown */
 }
 
+/* font_draw — append glyph s (a {-1,..}-terminated Seg list on the 5x8 grid)
+ * at pixel origin (ox,oy), scaled by f's shifts.  The caller keeps the result
+ * inside [1,W-1]x[1,H-1] (append_line's contract). */
 static void font_draw(const Seg *s, int16_t ox, int16_t oy, const Font *f) {
     int8_t shx = f->shx, shy = f->shy;
     for (; s->x0 >= 0; s++)
@@ -341,9 +345,9 @@ static int16_t draw_text(const char *s, int16_t x, int16_t y, const Font *f) {
     for (; *s; s++) {
         if (*s == ' ') { x = S16(x + f->space); continue; }
         const Seg *g = glyph_for(*s);
-        /* NDEBUG strips the assert, and font_draw would then walk a NULL Seg*
-         * and feed unclamped coords to a rasterizer with no clipping.  J/W/X
-         * are intentionally NULL in kAlphaSegs, so this is reachable by a
+        /* NDEBUG strips the assert, so the `if (g)` below skips the glyph
+         * (leaving a gap) rather than walking a NULL Seg*.  J/W/X are
+         * intentionally NULL in kAlphaSegs, so this is reachable by a
          * one-character typo in any caller's string literal. */
         assert(g);
         if (g) font_draw(g, x, y, f);

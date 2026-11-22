@@ -1,7 +1,10 @@
-/* render.c — 3-D rendering pipeline for vquest.
+/* render.c — 3-D rendering pipeline for vquest: projection, grid, ground
+ * strips and the gate logo.  Owns gProjVerts (the projected logo vertices).
  * Unity-included from vquest.c (not a separate TU).
  * Requires: FP_SHIFT/FP_ONE/mul_fp/fastSin/fastCos from vquest.c preamble,
- *           game constants (#defines) defined before this include.        */
+ *           game constants (#defines) defined before this include,
+ *           tuning.h and gen_tables.h (included by vquest.c), draw.c (gLines,
+ *           append_line) and backend.h (included by main_*.c).              */
 
 /* Model data is baked pre-scaled into kModelPairs / kModelSingles / kModelEdges by the host
  * generator (gen_tables.c) — no float, no malloc. */

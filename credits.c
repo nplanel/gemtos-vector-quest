@@ -4,6 +4,10 @@
  * Two columns: the role at x=68, the names at x=136.  Rows 83/103 at the
  * medium font (x2, 11-px step), then the THANKS list at the small font
  * (x1, 6-px step) from y=133 on 10-px rows.
+ *
+ * Needs draw.c (draw_text, font_draw, kFont*, seg_times) and draws into its
+ * shared gLines batch.  The whole screen is one 300-line batch, which is what
+ * sizes MAX_DRAW_LINES there.  Unity-included after draw.c.
  */
 
 #include <stdint.h>
@@ -34,6 +38,8 @@ static const CreditText kCredits[] = {
     { "FREEMINT",   CRED_COL2, 163, &kFontSml },
 };
 
+/* credits_render — append every credits string to gLines (the caller resets,
+ * seals and presents the batch; see draw_credits in vquest.c). */
 static void credits_render(void) {
     const CreditText *c;
     for (c = kCredits; c < kCredits + sizeof(kCredits) / sizeof(kCredits[0]); c++) {

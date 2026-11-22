@@ -70,7 +70,8 @@ typedef struct {
 } YmTrack;
 
 /* Write the current frame straight from the track to R0..R13 — the common
- * case, with no buffer in between.  R13 = 0xFF is the YM "envelope shape
+ * case, used only by the loader (the game's sound ISR in backend_gemtos.c has
+ * its own copy that mixes in effects), with no buffer in between.  R13 = 0xFF is the YM "envelope shape
  * unchanged" marker: any write to R13 restarts the envelope, so it is
  * skipped. */
 static inline void ym_write_frame(const YmTrack *t)

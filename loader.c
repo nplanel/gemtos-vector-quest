@@ -1,10 +1,17 @@
+/* loader.c — the launcher, built as loader.tos.  Runs from the AUTO folder at
+ * boot or as an ordinary desktop program (also started by double-clicking
+ * VQUEST.LZ4 via the file association): shows the star-field and plays the
+ * intro tune, unpacks vquest.lz4 (embedded block layout in lz4_vquest.h) into
+ * a fresh basepage, relocates it and runs it with Pexec(4).  Shares the
+ * PSG/YM/screen helpers in atari_common.h and glow.h with the game. */
+
 #include <stdint.h>
 #include <string.h>
 #include <mint/osbind.h>
 #include <mint/sysvars.h>
 #include <mint/basepage.h>
 
-/* lz4-68k's lz4_normal (lz4_normal.s): 141 ms to unpack VQUEST.LZ4 vs
+/* lz4-68k's lz4_normal (lz4_normal.s; figures measured 2026-10): 141 ms to unpack VQUEST.LZ4 vs
  * 228 ms for its C depacker at O3, and 180 B vs 540 B — measured on hatari
  * with hz200 stamps around the unpack. */
 extern void lz4_block_unpack(uint8_t *dst, const uint8_t *src, uint32_t size);
@@ -70,6 +77,10 @@ static void relocate(char *text, long tdlen)
     }
 }
 
+/* main — set up the screen and music, find and unpack VQUEST.LZ4 (argv[1] if
+ * given, else the floppy root), run the game and restore the screen after it
+ * exits.  Every failure path jumps to `fail`, which unhooks the music VBL and
+ * reports. */
 int main(int argc, char *argv[])
 {
     const char *errmsg;
@@ -145,7 +156,9 @@ int main(int argc, char *argv[])
                      VQUEST_LZ4_BLOCK_SIZE);
     relocate(bp->p_tbase, VQUEST_TEXT_SIZE + VQUEST_DATA_SIZE);
     bzero(bp->p_bbase, bp->p_blen);   /* AFTER relocate: the fixup table lands
-                                       * at the start of the BSS area */
+                                       * at the start of the BSS area (and is
+                                       * far smaller than it, so the clear
+                                       * covers all of it) */
     Mfree(packed);
     packed = NULL;
 

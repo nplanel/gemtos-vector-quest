@@ -1,3 +1,9 @@
+/* backend_gemtos.c — the Atari ST backend (the product): ST low-res with 4
+ * bitplanes (plane map in backend.h), double-buffered with dirty-range clears,
+ * the asm line rasterizer, an IKBD interrupt handler for joystick, mouse
+ * button and keyboard, palette glow, and YM2149 music and effects.
+ * Unity-included by main_gemtos.c after atari_serial.c. */
+
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -11,7 +17,8 @@
 
 #define ST_LOW_REZ_MODE    0
 
-/* from segline.s / clipline.s */
+/* from segline.s (segmented-line.git/ also holds clipline.s and usage.s,
+ * upstream reference only — not linked) */
 void SegmentedLineSetup(void);
 void SegmentedLine(uint16_t x0, uint16_t y0,
                    uint16_t x1, uint16_t y1, void *buffer);
@@ -540,7 +547,10 @@ static void clear_outside_rows(int16_t ay0, int16_t ay1, int16_t c0, int16_t nc,
     }
 }
 
-/* Last-lap alert box (backend_alert_glyphs, below). */
+/* Last-lap alert box (backend_alert_glyphs, below).  It lives in plane 1,
+   which backend_clear() wipes wherever anything was drawn: it is stored to
+   both buffers on change, then put back into the drawing buffer after any
+   clear that reached its rows (aliens are drawn over it). */
 #define HUD_BOX_STRIDE 4
 static uint16_t gAlertBox[8 * HUD_BOX_STRIDE];
 static int16_t  gAlertOff;
@@ -705,11 +715,6 @@ void backend_hud_glyphs(int16_t x, int16_t y, int16_t w, const HudGlyph *gl, uin
     box_compose(box, x, gl, n);
     box_store(gScreenBufferA->w + off, gScreenBufferB->w + off, box, (uint8_t)(w >> 4));
 }
-
-/* The alert box lives in plane 1, which backend_clear() wipes wherever
-   anything was drawn: it is stored to both buffers on change, then put back
-   into the drawing buffer after any clear that reached its rows (aliens are
-   drawn over it). */
 
 void backend_alert_glyphs(int16_t x, int16_t y, int16_t w, const HudGlyph *gl, uint8_t n) {
     gAlertOff = box_off(x, y, 1);

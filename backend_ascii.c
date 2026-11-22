@@ -26,7 +26,10 @@
  * label/value pair (only present with the overlay latched on); ALINE =
  * alien-plane line, where aliens, missiles and the remote race player are
  * drawn; RLINE = the yellow tail slice's extra plane-0 copy (logo caption,
- * mines, ghost, peer missiles — the same lines also appear as ALINEs):
+ * mines, ghost, peer missiles — the same lines also appear as ALINEs);
+ * LINK ok|bad = link-health indicator redrawn (backend_hud_note); ALERT
+ * on|off = last-lap alert box shown/hidden (backend_alert_glyphs); both are
+ * lines printed as they happen, outside the FRAME blocks:
  *
  *   FRAME 42
  *   DBG Z 128
@@ -225,10 +228,7 @@ void backend_cleanup(void) {
     fflush(stdout);
 }
 
-/* No input device: autopilot.  FIRE skips the intro, releases every gate,
- * and fires missiles in cruise; UP is deliberately NOT held — see the
- * file-header comment (the bot must be able to out-pace a constant-throttle
- * autopilot for the ghost/kill tests to see a leader).
+/* No input device: autopilot, as described in the file header.
  *
  * VQ_DEBUG_OVERLAY=1 pulses KEY_DEBUG on the very first frame to latch the
  * debug overlay on (main's KEY_DEBUG handling is a rising-edge toggle, so one
