@@ -530,14 +530,14 @@ static void clear_col_span(int16_t y0, int16_t y1, int16_t c) {
 }
 
 /* Rows y0..y1 (none if y0 > y1) of the alien columns c0..c0+nc-1. */
-static void clear_alien_span(int16_t y0, int16_t y1, int16_t c0, int16_t nc) {
+static inline __attribute__((always_inline)) void clear_alien_span(int16_t y0, int16_t y1, int16_t c0, int16_t nc) {
     if (y0 <= y1)
         clear_planes_01_cols(gDrawingBuffer, y0, (int16_t)(y1 - y0 + 1), c0, nc);
 }
 
 /* Rows ay0..ay1 of columns c0..c0+nc-1, less the world rows y0..y1 (empty
    if y0 > y1) that clear_planes_01_rows already took. */
-static void clear_outside_rows(int16_t ay0, int16_t ay1, int16_t c0, int16_t nc,
+static inline __attribute__((always_inline)) void clear_outside_rows(int16_t ay0, int16_t ay1, int16_t c0, int16_t nc,
                                int16_t y0, int16_t y1) {
     if (y0 > y1) {
         clear_alien_span(ay0, ay1, c0, nc);
