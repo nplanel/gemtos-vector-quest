@@ -34,7 +34,6 @@
  * Anything the players cannot handle (digidrums, non-interleaved data, a
  * frame count that disagrees with the file size) fails the build. */
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 
