@@ -329,24 +329,34 @@ static int alien_crash_index(const AlienField *a, int16_t racer_z,
  * opp->live gates the opponent branch off entirely (no bot, no paired peer)
  * so a lone racer's aliens just home on them. */
 static void update_alien_drift(AlienField *a, uint16_t frame, int16_t my_x,
-                               const Opponent *opp)
+                               int16_t zspeed, const Opponent *opp)
 {
+    int16_t lock_z = S16(zspeed * ALIEN_DRIFT_LOCK_FRAMES);
     int i;
     for (i = 0; i < ALIEN_COUNT; i++) {
-        int16_t target_x, pull, jitter, vx;
+        int16_t target_x, pull, jitter, vx, d;
         uint16_t r;
         if (!a->alive[i]) continue;
 
         target_x = my_x;
+        d = abs16(a->z[i]);
         if (opp->live) {
             /* opp->rel_z reaches ±SECTOR_LENGTH (rel_depth's clamp), so
              * a->z[i] - opp->rel_z can exceed int16 range before the
              * comparison narrows it back down — same overflow alien_crash_index
              * guards against with its own int32 dz. */
-            int16_t d_me   = abs16(a->z[i]);
             int32_t d_opp32 = (int32_t)a->z[i] - opp->rel_z;
             if (d_opp32 < 0) d_opp32 = -d_opp32;
-            if (d_opp32 < d_me) target_x = opp->x;
+            if (d_opp32 < d) { target_x = opp->x; d = S16(d_opp32); }
+        }
+
+        /* Final approach (ALIEN_DRIFT_LOCK_FRAMES): no more homing, the
+         * drift dies out.  vx >> 1 floors, so -1 still reaches 0. */
+        if (d < lock_z) {
+            vx = S16(a->vx[i] - (a->vx[i] >> 1));
+            a->vx[i] = vx;
+            a->x[i]  = clamp16(S16(a->x[i] + vx), ALIEN_DRIFT_X_LIMIT);
+            continue;
         }
 
         pull = clamp16(S16(target_x - a->x[i]), ALIEN_DRIFT_ACCEL);
@@ -369,7 +379,7 @@ static void update_alien_drift(AlienField *a, uint16_t frame, int16_t my_x,
 static void update_aliens(World *w, const Opponent *opp)
 {
     AlienField *a = &w->aliens;
-    update_alien_drift(a, w->frame, w->ps.cam_x, opp);
+    update_alien_drift(a, w->frame, w->ps.cam_x, w->cam_zspeed, opp);
     field_scroll(a->z, a->alive, ALIEN_COUNT, w->cam_zspeed, ALIEN_DESPAWN_Z);
 }
 

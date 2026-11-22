@@ -114,6 +114,13 @@ _Static_assert(SECTOR_LENGTH % ALIEN_GAP_MIN == 0, "gap must divide the sector")
 #define ALIEN_DRIFT_JITTER    12
 #define ALIEN_DRIFT_SPEED_MAX 48
 #define ALIEN_DRIFT_X_LIMIT   ((int16_t)(9 * FP_ONE / 2))
+/* Final approach: once an alien is within LOCK_FRAMES of its target racer
+ * (at our own cam_zspeed), it stops homing and its lateral velocity halves
+ * every frame, so a dodge started in time is never undone by a late side
+ * swipe.  16 frames = 0.32 s at 50 Hz; 384*16 = 6144 stays inside GRID_ZFAR,
+ * so even at the speed ceiling an alien homes for a while once visible. */
+#define ALIEN_DRIFT_LOCK_FRAMES 16
+_Static_assert(CAM_ZSPEED_MAX * ALIEN_DRIFT_LOCK_FRAMES < 0x7fff, "lock z overflows int16");
 
 /* Alien spawn lateral bias: aliens spawn offset around a target racer rather
  * than around track-center, so no lane stays statistically safe.  The target
