@@ -167,13 +167,15 @@ static void draw_gate_text(uint16_t key, int8_t race_result, uint8_t prompt,
 #define COUNTDOWN_X_DIGIT 152
 #define COUNTDOWN_X_GO    142
 #define COUNTDOWN_Y         80
-static void draw_countdown_text(int16_t remaining) {
-    if (remaining > 3 * COUNTDOWN_STEP_FRAMES)
-        draw_text("3",  COUNTDOWN_X_DIGIT, COUNTDOWN_Y, &kFontBig);
-    else if (remaining > 2 * COUNTDOWN_STEP_FRAMES)
-        draw_text("2",  COUNTDOWN_X_DIGIT, COUNTDOWN_Y, &kFontBig);
-    else if (remaining > 1 * COUNTDOWN_STEP_FRAMES)
-        draw_text("1",  COUNTDOWN_X_DIGIT, COUNTDOWN_Y, &kFontBig);
+static uint8_t countdown_phase(int16_t remaining) {
+    return remaining > 3 * COUNTDOWN_STEP_FRAMES ? 0
+         : remaining > 2 * COUNTDOWN_STEP_FRAMES ? 1
+         : remaining > 1 * COUNTDOWN_STEP_FRAMES ? 2 : 3;
+}
+static void draw_countdown_text(uint8_t phase) {
+    static const char kDigits[3][2] = { "3", "2", "1" };
+    if (phase < 3)
+        draw_text(kDigits[phase], COUNTDOWN_X_DIGIT, COUNTDOWN_Y, &kFontBig);
     else
         draw_text("GO", COUNTDOWN_X_GO, COUNTDOWN_Y, &kFontBig);
 }
@@ -191,6 +193,28 @@ static void draw_lap_text(uint8_t lap) {
     else
         draw_number(lap, draw_text("LAP ", LAP_TEXT_X, COUNTDOWN_Y, &kFontBig),
                     COUNTDOWN_Y, &kFontBig);
+}
+
+/* The 3/2/1/GO or lap text, from the gate text's raster cache (see
+ * draw_gate_text) under its own key: bit 15 set, so it cannot meet a gate
+ * key.  Runs before the alien batch, into the cleared plane, so the cache
+ * holds the text alone.  The first two frames of a key are not captured:
+ * the plane still holds the gate logo's last two frames (one per buffer),
+ * so it returns false and the caller draws the lines in the batch as
+ * before; the third frame captures, later ones blit. */
+static uint16_t gFlashPrev;   /* last frame's flash key, 0 when none */
+static uint8_t  gFlashAge;    /* frames of gFlashPrev already shown, to 2 */
+static bool draw_flash_text(uint16_t key, uint8_t arg) {
+    bool lap = key & 0x10;
+    if (key != gFlashPrev) { gFlashPrev = key; gFlashAge = 0; }
+    if (gFlashAge < 2) { gFlashAge++; return false; }
+    if (backend_gate_text_blit(key)) return true;
+    backend_gate_text_begin(key);
+    lines_reset();
+    if (lap) draw_lap_text(arg);
+    else     draw_countdown_text(arg);
+    gate_text_group_end();
+    return true;
 }
 
 /* Debug overlay (D key): toggled in main, drawn in draw_world_plane (grid
@@ -298,16 +322,18 @@ static inline void draw_world_plane(const RenderFlags *rf, const World *w,
     }
 }
 
-/* draw_alien_plane — plane 1 for this frame, one batch: the gate text and
- * logo, aliens and missiles, the 3/2/1/GO or lap flash text, mines, then the
- * remote player (ghost, its missiles, opponent marker) in the yellow/purple
- * tail slice (backend_draw_remote_lines). */
+/* draw_alien_plane — plane 1 for this frame: the gate text or 3/2/1/GO or
+ * lap flash text (cached rasters), then one batch: the logo, aliens and
+ * missiles, mines, then the remote player (ghost, its missiles, opponent
+ * marker) in the yellow/purple tail slice (backend_draw_remote_lines). */
 static inline void draw_alien_plane(const RenderFlags *rf, const World *w,
                                     const RaceState *rs)
 {
     int16_t cam_x = w->ps.cam_x;
     int i;
     uint16_t remote_start;
+    uint16_t fkey = 0;   /* flash text key, if it is to be drawn in the batch */
+    uint8_t  farg = 0;
     if (unlikely(rf->gate)) {
         uint8_t prompt =
             w->gate_timer > 0                                   ? PROMPT_NONE
@@ -321,6 +347,15 @@ static inline void draw_alien_plane(const RenderFlags *rf, const World *w,
         draw_gate_text(key, w->race_result, prompt, w->alien_kills,
                        w->race_ticks, w->best_lap_ticks);
     }
+    if (unlikely(rf->countdown)) {
+        farg = countdown_phase(w->countdown_timer);
+        fkey = U16W(0x8000 | farg);
+    } else if (unlikely(w->lap_flash) && rf->aliens) {
+        farg = sector_lap(w->sector);
+        fkey = U16W(0x8010 | farg);
+    }
+    if (likely(!fkey)) gFlashPrev = 0;
+    else if (draw_flash_text(fkey, farg)) fkey = 0;   /* else: inline below */
     lines_reset();
     if (unlikely(rf->gate)) render_logo(w->angleY, w->angleX);
     if (likely(rf->aliens)) {
@@ -329,11 +364,13 @@ static inline void draw_alien_plane(const RenderFlags *rf, const World *w,
         for (i = 0; i < MISSILE_COUNT; i++)
             if (w->missiles.alive[i]) draw_missile(w->missiles.vis_z[i]);
     }
-    /* 3/2/1/GO overlaid on the frozen track (STATE_COUNTDOWN only).  The
+    /* 3/2/1/GO or lap text not (yet) cached, see draw_flash_text.  The
      * lap/mine readout is not drawn here: it lives on the HUD plane
      * (hud_draw_race, redrawn by main() only when it changes). */
-    if (unlikely(rf->countdown)) draw_countdown_text(w->countdown_timer);
-    else if (unlikely(w->lap_flash) && rf->aliens) draw_lap_text(sector_lap(w->sector));
+    if (unlikely(fkey)) {
+        if (fkey & 0x10) draw_lap_text(farg);
+        else             draw_countdown_text(farg);
+    }
 
     /* Opponent-coloured tail slice: logo caption, mines, ghost triangle,
      * peer missiles and the opponent alignment/range gauge must stay last in

@@ -886,10 +886,17 @@ static void dirty_box(const RasterBox *b) {
                 (int16_t)(((b->c0 + b->cols) << 4) - 1), b->y1);
 }
 
+/* Nothing in plane 1 yet this frame: the gate text and the countdown / lap
+   text follow backend_clear, but a finish line or arch (axis lines) may
+   already be drawn, and a cached raster would hold or wipe its pixels. */
+static bool alien_plane_clean(void) {
+    return gDirtyDraw->nl == 0 && gDirtyDraw->ay1 < 0;
+}
+
 bool backend_gate_text_blit(uint16_t key) {
     const uint16_t *c = gTextCache;
     int16_t i;
-    if (!gTextValid || key != gTextKey) return false;
+    if (!gTextValid || key != gTextKey || !alien_plane_clean()) return false;
     for (i = 0; i < gTextNBoxes; i++) {
         c = raster_restore(c, &gTextBoxes[i], 1);
         dirty_box(&gTextBoxes[i]);
@@ -901,7 +908,7 @@ void backend_gate_text_begin(uint16_t key) {
     gTextKey    = key;
     gTextNBoxes = 0;
     gTextWords  = 0;
-    gTextValid  = true;
+    gTextValid  = alien_plane_clean();
 }
 
 /* Cold: the first frame for a key, and any later prompt change. */
