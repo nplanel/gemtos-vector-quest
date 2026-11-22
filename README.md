@@ -40,15 +40,18 @@ race: whoever gets there first wins. Your opponent's ship, mines and
 missiles glow purple over a serial peer, yellow against the bot.
 
 **Cruise** — throttle with Up/Down, steer left/right. Aliens spawn
-continuously along the course, get denser and the world gets faster every
-round (rounds never reset), and steer laterally toward whichever racer is
-nearer, so flying a straight line doesn't dodge them for free. Shoot
-aliens with Fire, or hold Down and press Fire to drop a mine behind you
-instead — 3 per race, on a cooldown, shown as tick marks under the LAP
-readout (holding Fire through a Down tap still brakes normally; it takes
-a fresh Fire press to drop). Alien contact or an enemy missile doesn't
-end the race: it stuns you for about 1.5 seconds and drops your speed to
-the floor — lost time, not a lost race.
+continuously along the course and get denser every round (up to round 5;
+rounds never reset), while the speed ceiling rises with each lap. Aliens
+steer laterally toward whichever racer is nearer, so flying a straight line
+doesn't dodge them for free; on their final approach they stop steering, so
+a late dodge works. Shoot aliens with Fire, or hold Down and press Fire to
+drop a mine behind you instead — 3 per race, on a cooldown, shown as tick
+marks after a mine icon, right of centre on the same row as the LAP readout
+(holding Fire through a Down tap still brakes normally; it takes a fresh
+Fire press to drop). "LAP n" (or "LAST LAP") flashes in the middle of the
+screen at each lap line. Alien contact, an enemy missile or an enemy mine
+doesn't end the race: it stuns you for about 0.6 seconds and takes a chunk
+off your speed — lost time, not a lost race.
 
 **Gate screen** — crossing the finish line on the fifth lap shows the
 spinning 3D logo and credits with a VICTORY or DEFEAT verdict, plus race time,
@@ -71,6 +74,8 @@ together.
 | Fire        | Launch missile |
 | Down + Fire | Drop mine      |
 
+On the ST either mouse button also fires (mouse movement is ignored).
+
 ### Keyboard
 
 | Key                 | Action                  |
@@ -84,7 +89,7 @@ together.
 | F1 (gate)           | 1 player / 2 players     |
 | F2                  | Toggle 50 Hz / 60 Hz     |
 | D                   | Toggle debug overlay     |
-| Q                   | Quit                     |
+| Esc                 | Quit                     |
 
 ---
 
@@ -107,6 +112,19 @@ make vquest.st  # bootable floppy image (with LZ4 loader)
 make vq-sdl     # Linux/SDL2 build
 make vq-ascii   # ASCII terminal renderer
 ```
+
+`make` (the default `all` target) builds all of the above plus `vq-ascii.tos`.
+Other targets:
+
+- `make test` — ASCII-backend regression under hatari (includes `test-race`)
+- `make test-race` — automated 2-player serial-link regression
+- `make perf` / `make perf60` — cycles per frame per game state (hatari)
+- `make run` / `make floppy` / `make run-loader` — run `vquest.tos`, the
+  floppy image or the loader in hatari
+- `make sfxtest SFX=path.ym` — bake one YM6 effect into `SFXTEST.SFX`
+- `make race-*` — two-player test instances (see below); `race-net-*` pair
+  two machines over UDP and need `NET_HOST=<host>`
+- `make gen-dna` — regenerate `dna_helix.h` (needs python3)
 
 ### Race mode (2-player) testing
 
