@@ -310,7 +310,7 @@ static void render_logo_caption(bool enabled) {
  * focal_rcp = FOCAL*FP_ONE/z (one div); sx uses it directly, hw needs
  * ALIEN_SCALE_W/z = FOCAL*ALIEN_SCALE_W/z / FOCAL, and FOCAL=2^7 so >>7 is exact.
  * All coords are clamped before append_line (SegLine does no clipping). */
-static void draw_triangle(int16_t wx, int16_t z, int16_t cam_x,
+static inline __attribute__((always_inline)) void draw_triangle(int16_t wx, int16_t z, int16_t cam_x,
                           int16_t sy, bool apex_up)
 {
     int16_t focal_rcp = divs16((int32_t)FOCAL << FP_SHIFT, z);
