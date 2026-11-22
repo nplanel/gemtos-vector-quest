@@ -1,4 +1,9 @@
 # segmented-line
+
+> Vendored copy used by Vector Quest.  Only `segline.s` is linked into the
+> game; `clipline.s` and `usage.s` are kept as reference.  The routines were
+> modified for the game (see the `vquest:` notes in `segline.s`).
+
 2D line drawing routine for Atari ST
 
 This package continues routines for clipping and drawing 1-bitplane lines on Atari ST.

@@ -39,8 +39,8 @@ SegmentedLine_ADD_W_IMM_A0	= $d0fc				; add.w #imm,a0
 ;----------------------------------------------------------------------------
 ; Initialize linedrawer
 ;
-; Destroys
-; 	d0-d7,a0-a3
+; Builds the lookup tables.  Saves and restores
+; d0-d7/a0-a3 itself (movem), so it preserves every register.
         
 _SegmentedLineSetup
 
@@ -395,15 +395,11 @@ _SegmentedLineSetup
 		rts
 
 ;-----------------------------------------------------------------------
-; 2D line drawing routine, without clipping
+; C wrapper: one line, without clipping
 ;
-; In	d0.w	x0
-;	d1.w	y0
-;	d2.w	x1
-;	d3.w	y1
-;	a0	screen address
-; Destroys
-;	d0-d7, a0-a3
+; In	(sp)+4  x0.w, (sp)+6 y0.w, (sp)+8 x1.w, (sp)+10 y1.w
+;	(sp)+12 screen address
+; Preserves all registers (saves d0-d7/a0-a3).
 
 _SegmentedLine
                	movem.l  d0-d7/a0-a3, -(sp)
@@ -421,7 +417,7 @@ _SegmentedLine
 
 
 ;-----------------------------------------------------------------------
-; 2D line drawing routine, without clipping
+; C wrapper: a batch of lines, without clipping
 ;
 ; In	(sp)+4  {{x0.w, y0.w, x1.w, y1.w}, ...}, ended by a line with x0 == 0
 ;	(sp)+8  screen address
@@ -449,7 +445,18 @@ _SegmentedMultiLine
                	movem.l  (sp)+, d2-d7/a2-a5
 		rts
 
-        
+
+;-----------------------------------------------------------------------
+; 2D line drawing core, without clipping (register interface, no saves)
+;
+; In	d0.w	x0
+;	d1.w	y0
+;	d2.w	x1
+;	d3.w	y1
+;	a0	screen address
+; Destroys
+;	d0-d7, a0-a3
+
 SegmentedLineOrig
 		cmp.w	d0,d2			; Swap endpoints if necessary, so line always goes left->right
 		bpl.s	.leftToRight
