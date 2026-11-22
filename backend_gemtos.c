@@ -1152,7 +1152,11 @@ static void __attribute__((interrupt)) timera_interrupt(void)
         snd_write_mixed();
         if (ym_advance(&sndCurrentSfx)) sfxActive = 0;
     }
-    if (++sndThemeFrame >= sndTheme->nbFrames) sndThemeFrame = 0;
+    if (++sndThemeFrame >= sndTheme->nbFrames) {
+        sndThemeFrame = 0;
+        if (sndTheme == &kSndThemes[SND_GAMEOVER])   /* jingle plays once */
+            sndTheme = &kSndThemes[SND_INTRO];
+    }
     gTicks++;
 
     *(SND_ISR_ADDRESS) &= SND_END_OF_INTERRUPT;

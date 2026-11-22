@@ -414,10 +414,11 @@ static void on_state_edges(World *w, RaceState *rs, GameState prev, GameState st
                                            * playing — hit sfx only */
         backend_snd_sfx(SND_ENMYHIT);
     }
-    if (unlikely(state == STATE_GATE && prev == STATE_CRUISE &&
-                 w->race_result == RACE_LOST)) {
-        backend_snd_switch(SND_GAMEOVER); /* DEFEAT jingle at the gate */
-        snd_slot = SND_GAMEOVER;
+    if (unlikely(state == STATE_GATE && prev == STATE_CRUISE)) {
+        /* Race over: DEFEAT jingle (plays once, then the backend chains to
+         * the intro theme), or straight to the intro theme on a win. */
+        snd_slot = w->race_result == RACE_LOST ? SND_GAMEOVER : SND_INTRO;
+        backend_snd_switch(snd_slot);
     }
     if (unlikely(state == STATE_COUNTDOWN && prev == STATE_GATE)) {
         /* The launch edge (race_start() just ran).  GATE always goes through
@@ -427,8 +428,7 @@ static void on_state_edges(World *w, RaceState *rs, GameState prev, GameState st
         race_finish_reset(rs);
         /* backend_snd_switch always restarts its track from frame 0, so
          * gating on the last-switched slot avoids an audible restart of
-         * the main theme on every winning lap while still recovering
-         * from the defeat jingle above. */
+         * the main theme when it is already playing. */
         if (snd_slot != SND_MAIN) { backend_snd_switch(SND_MAIN); snd_slot = SND_MAIN; }
         backend_snd_sfx(SND_FIRE);
     }

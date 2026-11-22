@@ -155,7 +155,8 @@ void    backend_alert_glyphs(int16_t x, int16_t y, int16_t w, const HudGlyph *gl
 
 /* Sound entry points — part of the backend contract, called from vquest.c,
  * physics.c and race.c.  backend_snd_switch (re)starts a music track from its first
- * frame; backend_snd_sfx triggers a one-shot effect. */
+ * frame (SND_GAMEOVER plays once, then SND_INTRO loops);
+ * backend_snd_sfx triggers a one-shot effect. */
 void     backend_snd_switch(int slot);
 void     backend_snd_sfx(int slot);
 
