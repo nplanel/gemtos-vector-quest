@@ -310,7 +310,7 @@ static inline void draw_alien_plane(const RenderFlags *rf, const World *w,
                        w->race_ticks, w->best_lap_ticks);
     }
     lines_reset();
-    render_logo(rf->gate, w->angleY, w->angleX);
+    if (unlikely(rf->gate)) render_logo(w->angleY, w->angleX);
     if (likely(rf->aliens)) {
         for (i = 0; i < ALIEN_COUNT; i++)
             if (w->aliens.alive[i]) draw_alien(w->aliens.x[i], w->aliens.z[i], cam_x);

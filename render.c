@@ -244,9 +244,10 @@ static void append_logo_edges(unsigned first, unsigned last) {
  * shift is a 16-bit one, a swap: (v*2c) >> 16 == (v*c) >> 15.
  * Most vertices come in pairs sharing x (kModelPairs, see gen_tables.c),
  * so the two x products are made once per pair: 8 multiplies for two
- * vertices, not 10; the rest (kModelSingles) take 5.  Out of line: one call per gate frame, and inlined
- * into main() it reshuffled main's registers at ~0.4k cycles a frame in
- * every other state (measured with make perf). */
+ * vertices, not 10; the rest (kModelSingles) take 5.  Out of line, and
+ * called only on gate frames: inlined into main() it reshuffled main's
+ * registers at ~0.4k cycles a frame in every other state (measured with
+ * make perf). */
 typedef struct {
     int16_t cy2, sy2, cx2, cysx2;
 } LogoTrig;
@@ -261,8 +262,7 @@ static inline void project_logo_vertex(Point2D *p, const LogoTrig *t,
 }
 
 static __attribute__((noinline))
-void render_logo(bool enabled, int16_t angleY, int16_t angleX) {
-    if (likely(!enabled)) return;
+void render_logo(int16_t angleY, int16_t angleX) {
     unsigned int i;
     int16_t cosY = fastCos(angleY), sinY = fastSin(angleY);
     int16_t sinX = fastSin(angleX);
