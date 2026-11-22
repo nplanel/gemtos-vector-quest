@@ -6,7 +6,8 @@
  * For each track it emits kZik<Name>Frames and kZik<Name>[], the register
  * columns R0..R13 of the interleaved (column-major) YM6 frame data —
  * data[reg * frames + frame], the layout YmTrack in atari_common.h reads.
- * Tracks after --theme are looping music, stored as deduplicated blocks
+ * Tracks given before any flag are emitted as raw columns only (that is how
+ * loader_snd.h is built).  Tracks after --theme are looping music, stored as deduplicated blocks
  * instead (see emit_blocks).
  * Tracks after --sfx are sound effects, mixed over the theme by
  * backend_gemtos.c's snd_write_mixed: their trailing frames that enable no

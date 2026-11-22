@@ -18,8 +18,9 @@ y half-plane (radius 12..30 instead of constant), 29 rungs instead of 10,
 no consistent twist — it could not tumble in 3-D convincingly.
 
 Vertex budget: MODEL_NUM_VERTICES must stay <= 256 (uint8 edge indices in
-gen_tables.c).  Span budget after LOGO_SCALE*FP_ONE (gen_tables packing):
-x < 4096 (12 bits), y/z < 1024 (10 bits) — checked below, fails loudly.
+gen_tables.c).  Span budget: every coordinate after LOGO_SCALE*FP_ONE must
+fit int16 and each vertex norm must stay <= MODEL_MAX_NORM (gen_tables.c
+checks the norm and fails loudly); the span check below is a coarse guard.
 
 Usage: python3 gen_dna_helix.py > dna_helix.h   (or make gen-dna)
 
@@ -38,13 +39,13 @@ import collections
 STL_PATH = "doublehelix6.stl"
 
 # ── Model layout constants ──────────────────────────────────────────────────
-X_SPAN      = 440.0   # model x extent (fits 12-bit packing at LOGO_SCALE 2/230:
-                      # 440 * 2/230 * 1024 = 3922 < 4096, 4% margin)
+X_SPAN      = 440.0   # model x extent (440 * LOGO_SCALE * FP_ONE = 3922 fixed-point
+                      # units across, inside the int16 range gen_tables.c bakes)
 N_STRAND    = 48      # vertices per strand polyline.  The logo is only ~122 px
                       # wide on screen (x span 440 * LOGO_SCALE * FP_ONE >> 5),
                       # so 48 points is ~5 px per segment — already smooth.  96
                       # was ~2.7 px/segment, 4x oversampled, and cost 96 extra
-                      # vertices in ROM, BSS and per-frame rotation.
+                      # vertices in the const tables and per-frame rotation.
 R_MODEL     = 28.0    # model strand radius: STL R (~21.7) x 1.29 for screen
                       # legibility (radial-only scale; axial proportions kept)
 TURNS       = 2       # twist multiplier: the STL has exactly 1 turn over its
@@ -91,7 +92,7 @@ def load_glyphs(path=DRAW_C):
     return out
 
 FP_ONE      = 1024
-LOGO_SCALE  = 2.0 / 230.0   # vquest.h — used here only for the span checks
+LOGO_SCALE  = 2.0 / 230.0   # model_src.h — used here only for the span checks
 
 # ── Cached STL measurement ──────────────────────────────────────────────────
 # measure() needs doublehelix6.stl, which is not in the repo (it lives with the
@@ -322,8 +323,8 @@ def generate(m):
 
 
 def emit(verts, edges, m, caption_edges):
-    # Span checks against the gen_tables.c packing limits (fail loudly).
-    # must match MODEL_{X,Y,Z}_BITS in vquest.h
+    # Coarse span check (fail loudly); the exact per-vertex norm limit,
+    # MODEL_MAX_NORM, is checked by gen_tables.c.
     xs = [v[0] for v in verts]
     ys = [v[1] for v in verts]
     zs = [v[2] for v in verts]
@@ -333,9 +334,9 @@ def emit(verts, edges, m, caption_edges):
     if len(verts) > 256:
         sys.exit("gen_dna_helix: %d vertices exceed uint8 edge indices"
                  % len(verts))
-    if sx >= 4096 or sy >= 1024 or sz >= 1024:
-        sys.exit("gen_dna_helix: span %.0f/%.0f/%.0f exceeds 12/10/10-bit "
-                 "packing" % (sx, sy, sz))
+    if max(sx, sy, sz) >= 32768:
+        sys.exit("gen_dna_helix: span %.0f/%.0f/%.0f exceeds int16"
+                 % (sx, sy, sz))
 
     print("""#ifndef DNA_HELIX_H
 #define DNA_HELIX_H
@@ -349,7 +350,7 @@ def emit(verts, edges, m, caption_edges):
  *   twist %.3f deg/unit (STL %.3f x TURNS=%d), %.0f deg total, groove %.0f deg
  *   %d rungs at the STL's measured positions, base slab removed
  *   "%s" caption: 5x8 vector glyphs (draw.c shapes) flat at z=0, mid-helix
- * %d vertices: %d-pt strand A, %d-pt strand B, %d rungs, %d glyph pts.
+ * %d vertices: %d-pt strand A, %d-pt strand B, %d rung pts, %d glyph pts.
  * The caption is the last VQUEST_CAPTION_EDGES entries of vquest_edges[] —
  * render.c appends them after the helix body so vquest.c can place them in
  * the yellow tail slice (planes 0+1, colour index 3). */
@@ -358,7 +359,7 @@ def emit(verts, edges, m, caption_edges):
        math.degrees(m["omega"]), TURNS,
        TURNS * math.degrees(m["omega"]) * (m["z_top"] - m["base_z"]),
        math.degrees(m["groove"]), len(m["rung_z"]), TEXT,
-       len(verts), N_STRAND, N_STRAND, len(m["rung_z"]),
+       len(verts), N_STRAND, N_STRAND, 2 * len(m["rung_z"]),
        len(verts) - 2 * N_STRAND - 2 * len(m["rung_z"]), caption_edges))
 
     print("const Point3DFloat vquest_vertices[] = {")
