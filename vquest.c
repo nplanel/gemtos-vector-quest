@@ -178,7 +178,8 @@ static void draw_countdown_text(int16_t remaining) {
 /* draw_lap_text — "LAP n" (or "LAST LAP" on the last lap, as on the HUD) flashed for
  * one countdown step after each lap line, same font and row as 3/2/1/GO.
  * Spans centred on x=160: "LAP n" 3*20 + 6 + 16 = 82 px at 119,
- * "LAST LAP" 6*20 + 6 + 16 = 142 px at 89. */
+ * "LAST LAP" 6*20 + 6 + 16 = 142 px at 89.  The countdown is frozen during
+ * STATE_CRASH (not drawn then), so a crash never eats the flash. */
 #define LAP_TEXT_X   119
 #define LAST_TEXT_X   89
 static void draw_lap_text(uint8_t lap) {
@@ -563,7 +564,7 @@ int main(int argc, char *argv[]) {
          * peer's KILL — all of the above. */
         on_state_edges(&w, &rs, prev_state, state);
 
-        if (unlikely(w.lap_flash)) w.lap_flash--;
+        if (unlikely(w.lap_flash) && state != STATE_CRASH) w.lap_flash--;
         hud_update_race(state != STATE_GATE, sector_lap(w.sector), w.mines_left);
 
         backend_set_flash(flash);
