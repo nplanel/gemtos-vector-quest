@@ -16,3 +16,6 @@ vquest.lz4
 vquest.st
 vquest.st.zip
 tags
+SFXTEST.SFX
+*.tmp
+REVIEW-*

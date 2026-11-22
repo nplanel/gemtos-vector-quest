@@ -79,8 +79,9 @@ endef
 
 all: vquest.tos vq-sdl vq-ascii vq-ascii.tos vquest.st
 
+.PHONY: all clean
 clean:
-	rm -f vquest.img *.o *.d *.tos *.st *.lz4 lz4_vquest.h *.sym vq-sdl vq-ascii snd_data.h loader_snd.h gen_snd gen_tables gen_tables.h SFXTEST.SFX
+	rm -f vquest.st.zip tags *.tmp vquest.img *.o *.d *.tos *.st *.lz4 lz4_vquest.h *.sym vq-sdl vq-ascii snd_data.h loader_snd.h gen_snd gen_tables gen_tables.h SFXTEST.SFX
 
 vquest.st: loader.tos vquest.lz4 disk/DESKTOP.INF disk/EMUDESK.INF
 	dd if=/dev/zero of=$@ bs=1k count=720
@@ -115,9 +116,8 @@ floppy: vquest.st
 # pairing, bot, PvP kill, and (when hatari is available) the TOS serial path
 # end-to-end (~1 min total).  Run before merging anything.
 .PHONY: test
-test: vq-ascii vq-ascii.tos
+test: vq-ascii vq-ascii.tos test-race
 	./vq-ascii 1 20000 > /dev/null
-	./test_race.sh
 
 # ── 2-player race-mode testing ─────────────────────────────────────────────────
 # Two FIFOs form a null-modem link between player slots A and B.
@@ -210,7 +210,7 @@ race-ascii-tos-b: vq-ascii.tos race-fifos
 # pairing with a non-vquest.tos backend (vq-sdl, vq-ascii.tos); race-net-host/
 # -guest also launch hatari and tear down socat and dd when it exits.
 NET_PORT ?= 5713
-NET_HOST ?= benou.fr
+NET_HOST ?=
 NET_TX   = /tmp/vq-race-net-tx
 NET_PKT  = 6
 
@@ -229,6 +229,7 @@ race-net-host-bridge: race-net-fifos
 	socat -d -d UDP-LISTEN:$(NET_PORT),reuseaddr $(NET_TX)!!$(RACE_B2A) 4<>$(RACE_B2A) 5<>$(NET_TX)
 
 race-net-guest-bridge: race-net-fifos
+	@test -n "$(NET_HOST)" || { echo "set NET_HOST=<host>"; exit 1; }
 	$(AGG) if=$(RACE_B2A) 4<>$(RACE_B2A) 5<>$(NET_TX) & \
 	trap "kill $$! 2>/dev/null" EXIT; \
 	socat -d -d UDP:$(NET_HOST):$(NET_PORT) $(NET_TX)!!$(RACE_A2B) 3<>$(RACE_A2B) 5<>$(NET_TX)
@@ -240,6 +241,7 @@ race-net-host: vquest.tos race-net-fifos
 	hatari-prg-args -q --conout 2 --fast-boot true --rs232-in $(RACE_B2A) --rs232-out $(RACE_A2B) -- $< 3<>$(RACE_A2B) 4<>$(RACE_B2A)
 
 race-net-guest: vquest.tos race-net-fifos
+	@test -n "$(NET_HOST)" || { echo "set NET_HOST=<host>"; exit 1; }
 	$(AGG) if=$(RACE_B2A) 4<>$(RACE_B2A) 5<>$(NET_TX) & AGGPID=$$!; \
 	socat -d -d UDP:$(NET_HOST):$(NET_PORT) $(NET_TX)!!$(RACE_A2B) 3<>$(RACE_A2B) 5<>$(NET_TX) & SOCPID=$$!; \
 	trap "kill $$AGGPID $$SOCPID 2>/dev/null" EXIT; \
