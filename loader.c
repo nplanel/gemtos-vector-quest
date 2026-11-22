@@ -1,5 +1,4 @@
 #include <stdint.h>
-#include <stdio.h>
 #include <string.h>
 #include <mint/osbind.h>
 #include <mint/sysvars.h>
@@ -22,9 +21,6 @@ static inline void backend_draw_star(uint16_t x, uint16_t y) {
 
 #include "stars.c"
 
-#define ZIK 1
-
-#ifdef ZIK
 #include "loader_snd.h"   /* kZikIntro[] / kZikIntroFrames, baked by gen_snd.c */
 _Static_assert(SND_DATA_REGS == YM_SOUND_REGS, "gen_snd.c and the player disagree");
 
@@ -35,7 +31,22 @@ static void zik_vbl(void) {
     ym_advance(&zikIntro);
     PALETTE[8] = glow_star(zikIntro.frame);
 }
-#endif
+
+/* Supexec() callbacks. */
+static void zik_install(void) {
+    void (**q)(void) = (void(**)(void))*_vblqueue;
+    for (short i = 0; i < *nvbls; i++) {
+        if (!q[i]) { q[i] = zik_vbl; break; }
+    }
+}
+
+static void zik_remove(void) {
+    void (**q)(void) = (void(**)(void))*_vblqueue;
+    for (short i = 0; i < *nvbls; i++) {
+        if (q[i] == zik_vbl) { q[i] = NULL; break; }
+    }
+    write_psg(7, 0b01111111);
+}
 
 /* Apply the GEMDOS relocation table that follows text+data: a longword giving
  * the first fixup's offset (0 = no relocation), then bytes — 0 ends the table,
@@ -87,24 +98,7 @@ int main(int argc, char *argv[])
 
     Supexec(snd_disable_key_click);
 
-#ifdef ZIK
-    void snd_play_supervisor(void) {
-        void (**q)(void) = (void(**)(void))*_vblqueue;
-        for (short i = 0; i < *nvbls; i++) {
-            if (!q[i]) { q[i] = zik_vbl; break; }
-        }
-    }
-    Supexec(snd_play_supervisor);
-
-    void snd_silence(void) { write_psg(7, 0b01111111); }
-    void snd_stop_supervisor(void) {
-        void (**q)(void) = (void(**)(void))*_vblqueue;
-        for (short i = 0; i < *nvbls; i++) {
-            if (q[i] == zik_vbl) { q[i] = NULL; break; }
-        }
-        snd_silence();
-    }
-#endif
+    Supexec(zik_install);
 
     stars_init();
 
@@ -155,9 +149,7 @@ int main(int argc, char *argv[])
     Mfree(packed);
     packed = NULL;
 
-#ifdef ZIK
-    Supexec(snd_stop_supervisor);
-#endif
+    Supexec(zik_remove);
 
     rc = Pexec(4, NULL, (void *)bp, NULL);   /* returns when the game exits */
     Mfree(bp->p_env);
@@ -171,9 +163,7 @@ fail:
     /* Unhook the music VBL FIRST — the OS would keep calling zik_vbl after
      * this program's memory is released otherwise — then free whatever was
      * allocated, restore the screen, and report. */
-#ifdef ZIK
-    Supexec(snd_stop_supervisor);
-#endif
+    Supexec(zik_remove);
     if (bp)     { Mfree(bp->p_env); Mfree(bp); }
     if (packed) Mfree(packed);
     if (f >= 0) Fclose(f);
