@@ -33,11 +33,11 @@ static Line    *gLineEnd;   /* next free slot: a pointer, not a count, so
  * the rows actually touched; other backends ignore it. */
 static int16_t  gLinesYMin, gLinesYMax;
 
-static inline uint16_t lines_count(void) {
+static inline __attribute__((always_inline)) uint16_t lines_count(void) {
     return (uint16_t)(gLineEnd - gLines);
 }
 
-static inline void lines_reset(void) {
+static inline __attribute__((always_inline)) void lines_reset(void) {
     gLineEnd   = gLines;
     gLinesYMin = SCREEN_HEIGHT;
     gLinesYMax = -1;
