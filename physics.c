@@ -10,7 +10,8 @@
  * reintroducing a pragma island here. */
 
 /* LCG_STEP — one step of the shared LCG (multiplier 2053, addend 13849).
- * Used by update_alien_spawns() for deterministic pseudo-random positions. */
+ * Used by update_alien_spawns() for deterministic pseudo-random positions,
+ * by update_alien_drift() for its per-frame jitter, and by bot.c. */
 #define LCG_STEP(seed) ((uint16_t)((uint16_t)(seed) * 2053u + 13849u))
 
 /* |v| and v clamped to [-lim, lim], for the lateral distances, speeds and
@@ -77,7 +78,9 @@ static inline int16_t zspeed_max_for_lap(uint8_t lap) {
 /* zspeed_after_stun — the speed penalty on leaving a stun: a bounded
  * subtract, floored at the brake floor.  The single definition for the
  * player (state_crash) and the bot (its RS_DEAD -> RS_CRUISE edge): if the
- * two ever differed, a hit would favour one of them. */
+ * two ever differed, a hit would favour one of them.  The parity is only
+ * approximate: the bot re-rolls its speed every 32 frames, so its penalty
+ * lasts only until the next re-roll. */
 static inline int16_t zspeed_after_stun(int16_t zspeed) {
     zspeed = S16(zspeed - CRASH_ZSPEED_PENALTY);
     return zspeed < CAM_ZSPEED_MIN ? CAM_ZSPEED_MIN : zspeed;
@@ -283,6 +286,9 @@ static void field_scroll(int16_t *z, bool *alive, int n,
     }
 }
 
+/* alien_hit_player — true if a live alien crossed the player's plane this
+ * frame within PLAYER_HIT_TOL laterally (it is deactivated; see
+ * field_hit_player).  The caller turns a hit into STATE_CRASH. */
 static bool alien_hit_player(World *w)
 {
     return field_hit_player(w->aliens.x, w->aliens.z, w->aliens.alive, ALIEN_COUNT,
@@ -326,6 +332,9 @@ static int alien_crash_index(const AlienField *a, int16_t racer_z,
  * No per-alien RNG state is kept: the jitter is redrawn each frame from
  * w->frame and the slot index via the shared LCG, which is enough variety
  * for visual "aliveness" without needing to survive/replay across frames.
+ * On the final approach (within ALIEN_DRIFT_LOCK_FRAMES of the target racer
+ * at our own speed) an alien stops homing and its lateral velocity halves
+ * each frame, so a late dodge is not undone.
  * opp->live gates the opponent branch off entirely (no bot, no paired peer)
  * so a lone racer's aliens just home on them. */
 static void update_alien_drift(AlienField *a, uint16_t frame, int16_t my_x,
@@ -546,6 +555,13 @@ static bool mines_hit_ghost(MineField *m,
 
 /* ── State update functions ───────────────────────────────────────────────── */
 
+/* state_cruise — one racing frame: throttle and speed modifiers, lateral
+ * physics, sector/lap/finish crossings (lap timing, alien-seq rebase, lap
+ * flash), alien spawning and scrolling, mine scrolling, then fire and mine
+ * drops.  Returns STATE_CRUISE, or STATE_GATE when the race ends (our final
+ * crossing, or the peer's finish).  *fired / *dropped report a missile launch
+ * / mine drop this frame for the wire.  A crash is not decided here: main
+ * resolves alien and hazard hits after this returns. */
 static GameState state_cruise(World *w, bool *fired, bool *dropped, uint8_t keys,
                               const Opponent *opp)
 {
@@ -604,8 +620,8 @@ static GameState state_cruise(World *w, bool *fired, bool *dropped, uint8_t keys
         }
         if (crossed && !peer_finished && w->sector < RACE_SECTORS) {
             /* Mid-race sector boundary (a lap line when sector_ends_lap):
-             * stay in CRUISE.  += not =, to preserve the up-to-
-             * 191-unit overshoot.  next_alien_pos drops by the same amount so
+             * stay in CRUISE.  += not =, to preserve the overshoot (< 480
+             * units: cam_zspeed - 1 at most).  next_alien_pos drops by the same amount so
              * it and world_progress() fall together and every live alien's
              * camera-frame z needs no fixup; alien_seq drops by
              * aliens_per_lap only at a lap line, so alien_seq is the

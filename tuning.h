@@ -15,7 +15,7 @@
 #include "vquest.h"   /* FP_ONE, SECTOR_LENGTH */
 
 /* ── Camera speed and throttle ──────────────────────────────────────────── */
-#define CAM_X_INIT   ((int16_t)(FP_ONE / 2))   /* centered on the course, ±0.5 units */
+#define CAM_X_INIT   ((int16_t)(FP_ONE / 2))   /* start x: +0.5 unit (half a unit off the course centre) */
 /* Safety clamp on cam_x (main(), every frame, before the wire): wider than
  * the grid so a racer can roam off it (see the anti-cheat clamp in
  * apply_speed_modifiers).  The projection z floors in render.c are sized for
@@ -23,6 +23,7 @@
  * it under 8192 (serial.h). */
 #define CAM_X_LIMIT  ((int16_t)(6 * FP_ONE))
 _Static_assert(CAM_X_LIMIT < 8192, "cam_x must fit the wire's biased 14 bits");
+#define CRUISE_ALT    ((int16_t)(2 * FP_ONE))  /* fixed camera altitude          */
 #define CAM_ZSPEED_BASE  128  /* Z advance per frame at race start (= FP_ONE/8)  */
 #define CAM_ZSPEED_MAX  384   /* absolute ceiling (~3× base); see zspeed_max_for_lap
                                * in physics.c for the per-lap ceiling that actually
@@ -41,8 +42,6 @@ _Static_assert(CAM_X_LIMIT < 8192, "cam_x must fit the wire's biased 14 bits");
 #define CRUISE_STEER     24   /* lateral accel while racing (snappier turn-in)   */
 #define CRUISE_VEL_X_MAX 80   /* lateral speed cap while racing; one-frame sample
                                * error in mines_hit_ghost stays < PLAYER_HIT_TOL */
-
-#define CRUISE_ALT    ((int16_t)(2 * FP_ONE))  /* fixed camera altitude          */
 
 /* ── Lap timing ──────────────────────────────────────────────────────────── *
  * STUN_FRAMES: crash penalty (costs time + speed, never the lap).           *
@@ -84,13 +83,13 @@ _Static_assert(CAM_X_LIMIT < 8192, "cam_x must fit the wire's biased 14 bits");
  * slots (ALIEN_COUNT). */
 /* ALIEN_GAP_BASE = 3*FP_ONE (not the "natural" 7*FP_ONE/2): so that
  * SECTOR_LENGTH divides evenly by every reachable gap in the ramp,
- * the alien layout replays identically lap to lap instead of drifting 2048
- * units every lap. */
+ * the alien layout replays identically sector to sector instead of drifting
+ * 2048 units every sector. */
 #define ALIEN_GAP_BASE   ((int16_t)(3 * FP_ONE))
 #define ALIEN_GAP_STEP   ((int16_t)(FP_ONE / 2))
 #define ALIEN_GAP_MIN    ((int16_t)(5 * FP_ONE / 4))
 /* gap:            3072  2560  2048  1536  1280 (floor)
- * aliens per lap:   10    12    15    20    24
+ * aliens/sector:  10    12    15    20    24   (x4 per lap)
  * A future ALIEN_GAP_STEP/MIN change could silently break the exact
  * divisibility the per-lap alien schedule relies on (see race_start's
  * aliens_per_lap and the crossing branch in physics.c) — these assertions
@@ -137,6 +136,7 @@ _Static_assert(CAM_ZSPEED_MAX * ALIEN_DRIFT_LOCK_FRAMES < 0x7fff, "lock z overfl
 /* Aliens are freed once this far behind the camera; must be < -CAM_ZSPEED_MAX
  * so alien_hit_player()'s (0, -cam_zspeed] crossing window is never cut short. */
 #define ALIEN_DESPAWN_Z  ((int16_t)(-(FP_ONE / 2)))
+_Static_assert(-ALIEN_DESPAWN_Z > CAM_ZSPEED_MAX, "despawn inside the crossing window");
 #define MISSILE_SPEED_FACTOR  3   /* missile speed = cam_zspeed * this factor   */
 /* ── Mines (MINE_COUNT lives in vquest.h with MineField) ─────────────────── *
  * FIRE + KEY_DOWN drops one: braking is the cost, mirroring try_fire_missile.
@@ -147,7 +147,9 @@ _Static_assert(CAM_ZSPEED_MAX * ALIEN_DRIFT_LOCK_FRAMES < 0x7fff, "lock z overfl
 #define MINES_PER_RACE       3
 #define MINE_DROP_COOLDOWN  50
 /* Our mines live one full sector before expiring: long enough for a chaser 20
- * units back to reach one, and -30944 min still fits int16. */
+ * units back to reach one.  A mine's z bottoms out at MINE_DESPAWN_Z minus one
+ * frame of travel (-31104 at CAM_ZSPEED_MAX), which must still fit int16. */
 #define MINE_DESPAWN_Z  (-(int16_t)SECTOR_LENGTH)
+_Static_assert((long)MINE_DESPAWN_Z - CAM_ZSPEED_MAX >= -32768L, "mine z leaves int16");
 
 #endif /* TUNING_H */

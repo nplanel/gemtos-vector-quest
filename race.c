@@ -70,6 +70,9 @@ static void race_reset_remote(RaceState *rs) {
     bot_init(&rs->bot);
 }
 
+/* race_init — boot-time setup of the whole remote slot.  bot_enabled picks
+ * 1 player (the bot) or 2 players; a 2-player boot also sets test_solo, the
+ * test-only peerless gate escape. */
 static void race_init(RaceState *rs, bool bot_enabled) {
     memset(rs, 0, sizeof(*rs));
     race_reset_remote(rs);
@@ -342,7 +345,7 @@ static void race_send(RaceState *rs, const World *w, uint8_t my_rs,
         out.finished    = w->race_finished;
         out.mine        = dropped;
         out.race_parity = w->race_parity;
-        out.sector         = w->sector;
+        out.sector      = w->sector;
         out.cam_x       = w->ps.cam_x;
         out.progress    = my_progress;
         serial_send(&out);
@@ -367,8 +370,10 @@ static void race_place_ghost(RaceState *rs, bool remote_player_flag)
                      remote_player_flag;
     rs->ghost_z    = CLAMP(rs->peer_rel_z, REMOTE_Z_NEAR, GRID_ZFAR);
 
-    /* Gate-release handshake: consumed next frame by
-     * state_gate via main's rs.peer_gate_ok.  The RS_CRUISE clause exists
+    /* Gate-release handshake: consumed next frame by state_gate via main's
+     * rs.peer_gate_ok.  2 players never launches without a live peer: the
+     * player waits at the gate (or presses F1 to fall back to the bot);
+     * test_solo is the test-only escape for peerless runs.  The RS_CRUISE clause exists
      * ONLY to absorb the 1-2-frame skew when the peer released the gate
      * first and never re-sends READY; the progress qualifier is what makes
      * it safe — without it, a winner holding FIRE at the gate would see the
@@ -376,9 +381,6 @@ static void race_place_ghost(RaceState *rs, bool remote_player_flag)
      * all future laps.  A freshly launched peer is seen within a packet or
      * two (progress <= a few hundred); a mid-lap peer is always far past
      * LAP_JOIN_MAX. */
-    /* 2 players never launches without a live peer: the player waits at
-     * the gate (or presses F1 to fall back to the bot).  test_solo is the
-     * test-only escape for peerless runs. */
     rs->peer_gate_ok =
         (rs->remote_idle >= REMOTE_TIMEOUT_FRAMES && rs->test_solo) ||
         (rs->remote_live &&
@@ -397,20 +399,13 @@ static void race_update(RaceState *rs, GameState *state, bool remote_player_flag
 {
     int16_t cam_zspeed = w->cam_zspeed;
 
-    /* Per-sector race coordinate shared with the peer: how far down the course
-     * we are.  0 while not racing so both players start each sector level;
-     * capped at the course length.  The crash stun is still racing: the
-     * bot, the peer's alien removal (RS_DEAD) and its ghost estimate all
-     * read it.  finish_dist can run negative for a
-     * frame right after crossing (before race_start/the mid-race branch
-     * resets it), so 30720 - finish_dist can exceed INT16_MAX: the subtraction is done in
-     * uint16 (defined wraparound, same sub.w) instead of signed 16-bit int,
-     * which would be UB under -mshort.
-     * Emergent behaviour: combined with a `sector` field that keeps its
-     * race-end value while not racing, a peer sitting at the gate reports
-     * (sector=RACE_SECTORS, progress=0) — rel_depth() then saturates against
-     * whichever sector we're on, so the ghost hides and drafting is off, which
-     * is what we want, but it is accidental rather than checked here. */
+    /* Our per-sector race coordinate for the wire (see world_progress): 0
+     * while not racing so both players start each sector level, capped at the
+     * course length.  The crash stun is still racing: the bot, the peer's
+     * alien removal (RS_DEAD) and its ghost estimate all read it.  A peer
+     * sitting at the gate reports progress 0 (its sector field is mod 8 on
+     * the wire and decodes to sector 4); the ghost is hidden there by
+     * peer_rel_z <= 0. */
     uint16_t my_progress = likely(*state == STATE_CRUISE || *state == STATE_CRASH)
         ? progress_clamp(world_progress(w)) : 0;
 

@@ -55,8 +55,8 @@ void  serial_flush(void);                  /* drop buffered input + partial pack
 void  serial_send(const RemoteState *rs);  /* non-blocking best-effort */
 bool  serial_recv(RemoteState *out);       /* true if ≥1 packet decoded this
                                             * call; position fields are the
-                                            * newest packet's, fire/kill are
-                                            * OR-ed across all of them */
+                                            * newest packet's, fire/kill/mine
+                                            * are OR-ed across all of them */
 
 /* ── Shared pack / unframe helpers (used by both transports) ─────────────── */
 

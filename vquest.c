@@ -10,7 +10,7 @@
 
 #include "tuning.h"       /* gameplay/simulation tuning constants */
 
-#include "gen_tables.h"   /* kSinQuarterOff[], kModelPairs[], kModelEdges[] (generated) */
+#include "gen_tables.h"   /* kSinQuarterOff[], kModelPairs[], kModelSingles[], kModelEdges[] (generated) */
 
 /* VQ_PERF builds force the ascii backend's autopilot keys (hold Up+Fire) so
  * hatari cycle-headroom runs are deterministic — see perf_frames.sh.  The
@@ -44,6 +44,7 @@ static inline int16_t fastSin(int16_t angle) {
     return (a & (LUT_SIZE / 2)) ? S16(-v) : v;      /* second half is negated */
 }
 
+/* cos(angle) = sin(angle + a quarter turn); no table of its own. */
 static inline int16_t fastCos(int16_t angle) {
     return fastSin(S16W(angle + LUT_SIZE / 4));
 }
@@ -66,7 +67,9 @@ static inline int16_t mul_fp(int16_t a, int16_t b) {
 
 /* Per-state render flags — indexed by GameState value.
  * Adding a new visual element: add a field here + one column in the table.
- * `flash` is transient (set per-frame in STATE_CRASH) so it stays in the switch. */
+ * `flash` is transient (set per-frame in STATE_CRASH) so it stays in the switch.
+ * The flags are read before the state step: a transition frame is still drawn
+ * with the flags of the state it began in. */
 typedef struct {
     bool grid, gate, finish_line, aliens, credits, remote_player, countdown;
 } RenderFlags;
@@ -235,6 +238,10 @@ static void draw_credits(void)
     backend_draw_credits(gLines, lines_count());
 }
 
+/* draw_world_plane — plane 0 for this frame: the gate credits, the grid, the
+ * debug overlay, then the finish line and arch as their own alien-coloured
+ * batch (backend_draw_axis_lines).  gDebugLines carries the axis batch's line
+ * count over to the overlay's 'N' readout on the next frame. */
 static inline void draw_world_plane(const RenderFlags *rf, const World *w,
                                     const RaceState *rs, GameState state)
 {
@@ -245,7 +252,7 @@ static inline void draw_world_plane(const RenderFlags *rf, const World *w,
         /* Labels are unique so the ascii DBG lines are unambiguous.  'X'
          * has no glyph (draw.c never draws J/W/X) — 'C' (cam-x) stands in
          * for it; the peer's sector and speed are 'A' and 'V' since ours own
-         * 'L' and 'S'.  A '\n' starts the next row.  'N' is read as it is
+         * 'L' and 'Z' ('S' is our state).  A '\n' starts the next row.  'N' is read as it is
          * drawn: the line count so far, overlay glyphs included.
          * Wire health, real-hardware triage (see serial.h): P climbing with
          * B and E at zero is a clean link; B climbing means received bytes
@@ -291,6 +298,10 @@ static inline void draw_world_plane(const RenderFlags *rf, const World *w,
     }
 }
 
+/* draw_alien_plane — plane 1 for this frame, one batch: the gate text and
+ * logo, aliens and missiles, the 3/2/1/GO or lap flash text, mines, then the
+ * remote player (ghost, its missiles, opponent marker) in the yellow/purple
+ * tail slice (backend_draw_remote_lines). */
 static inline void draw_alien_plane(const RenderFlags *rf, const World *w,
                                     const RaceState *rs)
 {
@@ -450,6 +461,11 @@ static void on_state_edges(World *w, RaceState *rs, GameState prev, GameState st
     }
 }
 
+/* main — argv: [min_frame max_frame send_path recv_path nobot [hz]].  The
+ * frame limits (0 = none) bound a run for the ascii log and tests, which only
+ * print frames in [min, max]; the paths name the serial send/receive pipes
+ * or files (unused on TOS); "nobot" boots in 2 players with the peerless
+ * test escape; hz (VQ_PERF builds only) forces 50 or 60. */
 int main(int argc, char *argv[]) {
     uint16_t min_frame = 0;
     uint16_t max_frame = 0;   /* 0 = no limit (replaces a -1 marker) */

@@ -6,16 +6,14 @@
  *           tuning.h and gen_tables.h (included by vquest.c), draw.c (gLines,
  *           append_line) and backend.h (included by main_*.c).              */
 
-/* Model data is baked pre-scaled into kModelPairs / kModelSingles / kModelEdges by the host
- * generator (gen_tables.c) — no float, no malloc. */
-#define NUM_VERTICES MODEL_NUM_VERTICES
-#define NUM_EDGES    MODEL_NUM_EDGES
+/* Model data is baked pre-scaled into kModelPairs / kModelSingles / kModelEdges
+ * by the host generator (gen_tables.c) — no float, no malloc. */
 /* The caption glyph segments are the model's last MODEL_CAPTION_EDGES entries
  * (gen_dna_helix.py appends them after strands and rungs): render_logo draws
  * the helix body, render_logo_caption the caption, so vquest.c can place the
  * caption in the yellow tail slice (planes 0+1 -> index 3). */
-#define LOGO_HELIX_EDGES (NUM_EDGES - MODEL_CAPTION_EDGES)
-static Point2D gProjVerts[NUM_VERTICES];
+#define LOGO_HELIX_EDGES (MODEL_NUM_EDGES - MODEL_CAPTION_EDGES)
+static Point2D gProjVerts[MODEL_NUM_VERTICES];
 
 /* ── Camera / projection ──────────────────────────────────────────────────── */
 #define FOCAL        128       /* focal length (2^7); gives ~102° HFOV; power-of-2
@@ -302,7 +300,7 @@ void render_logo(int16_t angleY, int16_t angleX) {
  * both are gated on the same rf->gate flag. */
 static void render_logo_caption(bool enabled) {
     if (likely(!enabled)) return;
-    append_logo_edges(LOGO_HELIX_EDGES, NUM_EDGES);
+    append_logo_edges(LOGO_HELIX_EDGES, MODEL_NUM_EDGES);
 }
 
 /* draw_triangle — shared projector for the alien and remote-player triangles.
@@ -378,9 +376,9 @@ static void draw_remote_player(int16_t wx, int16_t z, int16_t cam_x)
  * (straight ahead) and dropped mines (our own cam_x) act at screen-centre x,
  * so a chevron centred on screen means "lined up — fire / drop now".
  * dx = opponent_x - our_x, scaled so ±GRID_XHALF spans the half-screen.
- * The caller draws it inside the opponent-coloured tail slice (as glyphs:
- * on the Atari they are blits, ~7k cycles a frame cheaper than its ~24
- * lines drawn twice), so it draws in the opponent's glow (yellow vs the bot, purple over serial) like the
+ * The caller draws it in the opponent-coloured tail slice, as glyphs (blits
+ * on the Atari, ~7k cycles a frame cheaper than ~24 lines drawn twice), so it
+ * takes the opponent's glow (yellow vs the bot, purple over serial) like the
  * ghost triangle, not the alien-plane colour of the LAP readout. */
 #define OPP_MARK_XMARGIN  4
 #define OPP_MARK_TOP_Y   88     /* just above the horizon: anything higher drags

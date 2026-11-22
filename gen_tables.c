@@ -2,9 +2,7 @@
  *
  * Bakes at build time what would otherwise need soft-float at startup
  * (≈2.5KB of libgcc float routines in the m68k binary), as plain const
- * tables the game reads in place.  (They used to be packed and decoded
- * into BSS at startup, which kept two copies in RAM: the image is loaded
- * whole, so packing saved floppy bytes, not memory.)
+ * tables the game reads in place.
  *   kSinQuarterOff[] — sin(i·2π/LUT_SIZE)·FP_ONE over the quarter wave,
  *                   less the chord SIN_CHORD_SLOPE·i (see below); vquest.c's
  *                   fastSin adds the chord back and folds the rest in by

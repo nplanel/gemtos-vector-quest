@@ -56,6 +56,9 @@ static void bot_race_start(Bot *b) {
     b->mine_cooldown = 0;
 }
 
+/* bot_init — one-time setup at boot or on a mode change (race_reset_remote):
+ * zero everything, start a fresh race's fields, seed the lane target and the
+ * LCG, and begin in RS_READY so a fresh 1-player gate launches at once. */
 static void bot_init(Bot *b) {
     memset(b, 0, sizeof(*b));        /* race_parity 0, timer 0 */
     bot_race_start(b);
