@@ -175,15 +175,15 @@ static void draw_countdown_text(int16_t remaining) {
         draw_text("GO", COUNTDOWN_X_GO, COUNTDOWN_Y, &kFontBig);
 }
 
-/* draw_lap_text — "LAP n" (or "FINAL LAP" on the last lap) flashed for
+/* draw_lap_text — "LAP n" (or "LAST LAP" on the last lap, as on the HUD) flashed for
  * one countdown step after each lap line, same font and row as 3/2/1/GO.
  * Spans centred on x=160: "LAP n" 3*20 + 6 + 16 = 82 px at 119,
- * "FINAL LAP" 7*20 + 6 + 16 = 162 px at 79. */
+ * "LAST LAP" 6*20 + 6 + 16 = 142 px at 89. */
 #define LAP_TEXT_X   119
-#define FINAL_TEXT_X  79
+#define LAST_TEXT_X   89
 static void draw_lap_text(uint8_t lap) {
     if (lap == LAPS_PER_RACE)
-        draw_text("FINAL LAP", FINAL_TEXT_X, COUNTDOWN_Y, &kFontBig);
+        draw_text("LAST LAP", LAST_TEXT_X, COUNTDOWN_Y, &kFontBig);
     else
         draw_number(lap, draw_text("LAP ", LAP_TEXT_X, COUNTDOWN_Y, &kFontBig),
                     COUNTDOWN_Y, &kFontBig);
