@@ -175,6 +175,15 @@ static void draw_countdown_text(int16_t remaining) {
         draw_text("GO", COUNTDOWN_X_GO, COUNTDOWN_Y, &kFontBig);
 }
 
+/* draw_lap_text — "LAP n" flashed for one countdown step after each lap
+ * line, same font and row as 3/2/1/GO.  Span: 3 glyphs + space + digit =
+ * 3*20 + 6 + 16 = 82 px, centred on x=160 at 119. */
+#define LAP_TEXT_X 119
+static void draw_lap_text(uint8_t lap) {
+    draw_number(lap, draw_text("LAP ", LAP_TEXT_X, COUNTDOWN_Y, &kFontBig),
+                COUNTDOWN_Y, &kFontBig);
+}
+
 /* Debug overlay (D key): toggled in main, drawn in draw_world_plane (grid
  * plane, blue) so it reads distinctly from the alien-plane HUD readouts. */
 static bool     gDebugOverlay;
@@ -307,6 +316,7 @@ static inline void draw_alien_plane(const RenderFlags *rf, const World *w,
      * lap/mine readout is not drawn here: it lives on the HUD plane
      * (hud_draw_race, redrawn by main() only when it changes). */
     if (unlikely(rf->countdown)) draw_countdown_text(w->countdown_timer);
+    else if (unlikely(w->lap_flash) && rf->aliens) draw_lap_text(sector_lap(w->sector));
 
     /* Opponent-coloured tail slice: logo caption, mines, ghost triangle,
      * peer missiles and the opponent alignment/range gauge must stay last in
@@ -548,6 +558,7 @@ int main(int argc, char *argv[]) {
          * peer's KILL — all of the above. */
         on_state_edges(&w, &rs, prev_state, state);
 
+        if (unlikely(w.lap_flash)) w.lap_flash--;
         hud_update_race(state != STATE_GATE, sector_lap(w.sector), w.mines_left);
 
         backend_set_flash(flash);

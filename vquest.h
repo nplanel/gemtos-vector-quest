@@ -147,6 +147,7 @@ typedef struct {
                                    * race, the wrap amount for alien_seq        */
     int16_t      gate_timer;      /* victory-screen dwell before FIRE is armed   */
     int16_t      countdown_timer; /* frames left showing 3/2/1/GO; 0 = not counting down */
+    uint8_t      lap_flash;       /* frames left showing "LAP n" after a lap line */
     int8_t       race_result;      /* RACE_NONE / RACE_WON / RACE_LOST (gate text)   */
     uint8_t      race_parity;    /* flips at every RACE launch                 */
     bool         race_finished;  /* crossed the FINAL line                     */

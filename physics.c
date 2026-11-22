@@ -608,8 +608,10 @@ static GameState state_cruise(World *w, bool *fired, bool *dropped, uint8_t keys
              * (alien_gap divides SECTOR_LENGTH).  Entities are deliberately NOT cleared: next lap's
              * aliens are already on screen (see race_start). */
             assert(w->next_alien_pos >= (uint16_t)SECTOR_LENGTH + ALIEN_Z_MARGIN);
-            if (sector_ends_lap(w->sector))
+            if (sector_ends_lap(w->sector)) {
                 w->alien_seq  = U16W(w->alien_seq - w->aliens_per_lap);
+                w->lap_flash  = COUNTDOWN_STEP_FRAMES;
+            }
             w->sector++;
             w->finish_dist    = S16(w->finish_dist + SECTOR_LENGTH);
             w->next_alien_pos = U16W(w->next_alien_pos - SECTOR_LENGTH);
@@ -659,6 +661,7 @@ static GameState state_crash(World *w, bool *flash)
 static void race_start(World *w) {
     int i;
     w->sector           = 1;
+    w->lap_flash        = 0;
     w->finish_dist       = SECTOR_LENGTH;
     w->race_finished     = false;
     w->gate_ready        = false;
