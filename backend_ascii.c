@@ -98,14 +98,9 @@ void backend_hud_line(int16_t x0 __attribute__((unused)), int16_t y0 __attribute
 void backend_hud_clear_rect(int16_t x __attribute__((unused)), int16_t y __attribute__((unused)),
                             int16_t w __attribute__((unused)), int16_t h __attribute__((unused))) {}
 
-void backend_hud_glyphs(int16_t x, int16_t y, int16_t w, const HudGlyph *gl, uint8_t n) {
-    const Seg *s;
-    backend_hud_clear_rect(x, y, w, 8);
-    for (; n; n--, gl++)
-        for (s = kGlyphSegs[gl->g]; s->x0 >= 0; s++)
-            backend_hud_line(S16(gl->x + s->x0), S16(y + s->y0),
-                             S16(gl->x + s->x1), S16(y + s->y1));
-}
+void backend_hud_glyphs(int16_t x __attribute__((unused)), int16_t y __attribute__((unused)),
+                        int16_t w __attribute__((unused)), const HudGlyph *gl __attribute__((unused)),
+                        uint8_t n __attribute__((unused))) {}
 
 /* HUD plane is not emitted; the alert box, though, rides plane 1. */
 void backend_alert_glyphs(int16_t x __attribute__((unused)), int16_t y __attribute__((unused)),

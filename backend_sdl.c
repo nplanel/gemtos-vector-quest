@@ -25,7 +25,7 @@ static uint8_t gGlowFrame;
 void backend_init(void) {
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK) != 0) {
         SDL_Log("SDL_Init failed: %s", SDL_GetError());
-        return;
+        exit(1);
     }
     gWindow = SDL_CreateWindow("GemTOS Vector Quest",
                                SDL_WINDOWPOS_CENTERED,
@@ -35,7 +35,7 @@ void backend_init(void) {
     if (!gWindow) {
         SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
         SDL_Quit();
-        return;
+        exit(1);
     }
     /* Linear filtering: bilinear interpolation when scaling up the 320×200
      * logical surface — smoother than nearest-neighbour at non-integer scales. */
@@ -47,7 +47,7 @@ void backend_init(void) {
         SDL_Log("SDL_CreateRenderer failed: %s", SDL_GetError());
         SDL_DestroyWindow(gWindow);
         SDL_Quit();
-        return;
+        exit(1);
     }
     /* Logical size keeps all rendering in 320×200 coordinates regardless of
      * window size; SDL scales and letterboxes automatically on each present. */

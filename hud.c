@@ -223,7 +223,8 @@ static void hud_draw_lap(bool show, uint8_t lap) {
         { GLYPH_P, RACE_LAP_X + 2 * FONT_SML_STEP },
         { 0,       RACE_LAP_X + 4 * FONT_SML_STEP },
     };
-    gl[3].g = (uint8_t)(lap % 10);
+    _Static_assert(LAPS_PER_RACE < 10, "lap is drawn as a single digit glyph");
+    gl[3].g = (uint8_t)lap;
     backend_hud_glyphs(RACE_LAP_BOX, RACE_Y, RACE_BOX_W, gl, show ? 4 : 0);
 }
 
