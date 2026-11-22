@@ -191,7 +191,7 @@ static long int ikbdsys_handler(void) {
         mouse_skip--;
     } else if (data == 0xFF) {
         joy_pending = 1;
-    } else if ((data & 0xF8) == 0xF8) {
+    } else if ((data & 0xFC) == 0xF8) {
         /* Mouse relative position header 0xF8-0xFB:
            bits 0-1 encode fire buttons (bit0=joy0/LMB, bit1=joy1/RMB).
            Followed by dx, dy bytes which we discard. */
@@ -207,6 +207,8 @@ static long int ikbdsys_handler(void) {
         if (scan == SCAN_LEFT)  bit = KEY_LEFT;
         if (scan == SCAN_RIGHT) bit = KEY_RIGHT;
         if (scan == SCAN_ESC)   bit = KEY_QUIT;
+        /* Quirk: releasing Space clears FIRE even if the stick or mouse
+         * button is still held (no fix). */
         if (scan == SCAN_SPACE) bit = KEY_FIRE;
         if (scan == SCAN_D)     bit = KEY_DEBUG;
         if (scan == SCAN_F1)    bit = KEY_MODE;
@@ -1041,8 +1043,17 @@ static const uint8_t *sndThemeBlk[YM_SOUND_REGS];  /* each register's current bl
 static YmTrack       sndCurrentSfx;
 static int           sfxActive = 0;
 
-static volatile int  sndPendingSlot = SND_INTRO;
-static volatile int  sndPendingSfx  = -1;
+/* Requests to the timer-A ISR: (toggle << 8) | slot in one 16-bit word, so
+ * the ISR reads slot and toggle atomically and acts when the word differs
+ * from the last one it saw (two requests for the same slot within one tick
+ * collapse into one, which is harmless).  Nothing is cleared, so a request stored while
+ * the ISR runs cannot be lost. */
+static volatile uint16_t sndReqSlot = SND_INTRO;
+static volatile uint16_t sndReqSfx  = 0;
+static uint16_t sndSeenSlot = 0xFFFF;   /* != sndReqSlot: apply the intro */
+static uint16_t sndSeenSfx  = 0;
+
+#define SND_REQ(var, slot) ((var) = (uint16_t)((~(var) & 0x100) | (slot)))
 
 static unsigned char sndOriginalKeyClick;
 
@@ -1075,7 +1086,7 @@ static void snd_load_test_sfx(void)
 /* T key, from the IKBD interrupt. */
 static void snd_test_sfx(void)
 {
-    if (sndEffects[SND_TEST].data) sndPendingSfx = SND_TEST;
+    if (sndEffects[SND_TEST].data) SND_REQ(sndReqSfx, SND_TEST);
 }
 
 static void snd_silence(void)
@@ -1117,19 +1128,17 @@ static __attribute__((noinline)) void snd_write_mixed(void)
 
 static void __attribute__((interrupt)) timera_interrupt(void)
 {
-    int slot = sndPendingSlot;
-    if (slot >= 0) {
-        sndTheme      = &kSndThemes[slot];
+    uint16_t req = sndReqSlot;
+    if (req != sndSeenSlot) {
+        sndSeenSlot   = req;
+        sndTheme      = &kSndThemes[req & 0xFF];
         sndThemeFrame = 0;
-        BARRIER();
-        sndPendingSlot = -1;
     }
-    slot = sndPendingSfx;
-    if (slot >= 0) {
-        sndCurrentSfx = sndEffects[slot];
+    req = sndReqSfx;
+    if (req != sndSeenSfx) {
+        sndSeenSfx    = req;
+        sndCurrentSfx = sndEffects[req & 0xFF];
         sfxActive = 1;
-        BARRIER();
-        sndPendingSfx = -1;
     }
 
     if ((sndThemeFrame & 15) == 0) {             /* entering a new block */
@@ -1193,5 +1202,5 @@ static void snd_teardown(void)
     Supexec(snd_restore_key_click);
 }
 
-void backend_snd_switch(int slot) { BARRIER(); sndPendingSlot = slot; }
-void backend_snd_sfx(int slot)    { BARRIER(); sndPendingSfx  = slot; }
+void backend_snd_switch(int slot) { BARRIER(); SND_REQ(sndReqSlot, slot); }
+void backend_snd_sfx(int slot)    { BARRIER(); SND_REQ(sndReqSfx, slot); }
