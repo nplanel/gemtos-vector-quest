@@ -21,10 +21,13 @@
  *               bit 6 MINE event
  *   [1] (cam_x + 8192) >> 7      cam_x is clamped to ±CAM_X_LIMIT (tuning.h),
  *   [2] (cam_x + 8192) & 0x7F    so the biased value fits 14 bits
- *   [3] bits 0-2 (sector-1) & 7 (decoded 1..8; race.c unwraps it to
- *               the sector nearest ours, so peers must stay within 3 sectors), bits 3-6 (progress>>2) bits 12-9
- *   [4] (progress>>2) bits 8-2   per-sector progress in 4-unit steps so the
+ *   [3] bits 0-2 (sector-1) & 7, bits 3-6 (progress>>2) bits 12-9;
+ *               the sector decodes to 1..8 and race.c unwraps it to the
+ *               sector nearest ours, so peers must stay within 3 sectors
+ *   [4] (progress>>2) bits 8-2
  *   [5] bits 5-6 (progress>>2) bits 1-0, bits 0-4 checksum
+ *       progress is per-sector, sent in 4-unit steps as a 13-bit value
+ *       split across [3]..[5]
  *
  * Checksum is the 8-bit sum of buf[0..4] plus buf[5] with its low 5 bits
  * masked off, truncated to 5 bits; buf[0]'s marker bit is excluded (ORed in
