@@ -61,29 +61,46 @@ static inline void snd_disable_key_click(void)
  * handshake lines behind TOS's back.  gen_snd.c drops those columns. */
 #define YM_SOUND_REGS 14
 
-/* A track as baked by gen_snd.c: column-major, data[reg * nbFrames + frame]
- * for R0..R13, with R7 bit 6 (Port A = output) already set in every frame. */
+/* Sound effects as baked by gen_snd.c: column-major, data[reg * nbFrames +
+ * frame] for R0..R13 plus three mixing-mask rows, with R7 bit 6 (Port A =
+ * output) already set in every frame. */
 typedef struct {
     const uint8_t *data;
     uint16_t       nbFrames;
     uint16_t       frame;
 } YmTrack;
 
-/* Write the current frame straight from the track to R0..R13 — the common
- * case, used only by the loader (the game's sound ISR in backend_gemtos.c has
- * its own copy that mixes in effects), with no buffer in between.  R13 = 0xFF is the YM "envelope shape
- * unchanged" marker: any write to R13 restarts the envelope, so it is
- * skipped. */
-static inline void ym_write_frame(const YmTrack *t)
+/* A theme as gen_snd's --theme blocks: R<r> at frame f is
+ * pool[idx[r * nbBlocks + f / 16] * 16 + f % 16]. */
+typedef struct {
+    const uint8_t *idx, *pool;
+    uint16_t       nbFrames, nbBlocks;
+} YmBlockTrack;
+
+/* On entering a block (frame % 16 == 0), point blk[] at each register's
+ * block for `frame`. */
+static inline void ym_block_refresh(const YmBlockTrack *t, uint16_t frame,
+                                    const uint8_t **blk)
 {
-    const uint8_t *p = t->data + t->frame;
-    uint16_t n = t->nbFrames;
+    const uint8_t *ix = t->idx + (frame >> 4);
+    uint16_t nb = t->nbBlocks;
+    int16_t r;
+    for (r = 0; r < YM_SOUND_REGS; r++, ix += nb)
+        blk[r] = t->pool + ((uint16_t)*ix << 4);
+}
+
+/* Write frame `frame` straight from the block pointers to R0..R13, with no
+ * buffer in between.  R13 = 0xFF is the YM "envelope shape unchanged" marker:
+ * any write to R13 restarts the envelope, so it is skipped. */
+static inline void ym_block_write(const uint8_t * const *blk, uint16_t frame)
+{
+    uint16_t o = frame & 15;
     uint8_t  r;
-    for (r = 0; r < YM_SOUND_REGS - 1; r++, p += n) {
+    for (r = 0; r < YM_SOUND_REGS - 1; r++, blk++) {
         *PSG_REGISTER_INDEX = r;
-        *PSG_REGISTER_DATA  = *p;
+        *PSG_REGISTER_DATA  = (*blk)[o];
     }
-    if (*p != 0xff) { *PSG_REGISTER_INDEX = 13; *PSG_REGISTER_DATA = *p; }
+    if ((*blk)[o] != 0xff) { *PSG_REGISTER_INDEX = 13; *PSG_REGISTER_DATA = (*blk)[o]; }
 }
 
 /* Advance the frame counter. Returns 1 on wrap-around (loop completed). */

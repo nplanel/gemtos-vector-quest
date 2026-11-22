@@ -28,15 +28,19 @@ static inline void backend_draw_star(uint16_t x, uint16_t y) {
 
 #include "stars.c"
 
-#include "loader_snd.h"   /* kZikIntro[] / kZikIntroFrames, baked by gen_snd.c */
+#include "loader_snd.h"   /* kZikIntro{Idx,Pool,...}, baked by gen_snd.c */
 _Static_assert(SND_DATA_REGS == YM_SOUND_REGS, "gen_snd.c and the player disagree");
 
-static YmTrack zikIntro = { kZikIntro, kZikIntroFrames, 0 };
+static const YmBlockTrack zikIntro = { kZikIntroIdx, kZikIntroPool,
+                                       kZikIntroFrames, kZikIntroBlocks };
+static const uint8_t *zikBlk[YM_SOUND_REGS];   /* each register's current block */
+static uint16_t       zikFrame;
 
 static void zik_vbl(void) {
-    ym_write_frame(&zikIntro);
-    ym_advance(&zikIntro);
-    PALETTE[8] = glow_star(zikIntro.frame);
+    if ((zikFrame & 15) == 0) ym_block_refresh(&zikIntro, zikFrame, zikBlk);
+    ym_block_write(zikBlk, zikFrame);
+    if (++zikFrame >= zikIntro.nbFrames) zikFrame = 0;
+    PALETTE[8] = glow_star(zikFrame);
 }
 
 /* Supexec() callbacks. */

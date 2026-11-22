@@ -281,7 +281,7 @@ sfxtest: gen_snd
 	./gen_snd --bin $(SFX) > SFXTEST.SFX.tmp && mv SFXTEST.SFX.tmp SFXTEST.SFX
 
 loader_snd.h: gen_snd sound/loader.ym
-	./gen_snd Intro=sound/loader.ym > $@.tmp && mv $@.tmp $@
+	./gen_snd --theme Intro=sound/loader.ym > $@.tmp && mv $@.tmp $@
 
 # Host-side table generator: bakes the sine quarter-table and the pre-scaled
 # 3-D model into gen_tables.h (see gen_tables.c) so the game needs no float.

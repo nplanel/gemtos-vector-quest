@@ -1022,13 +1022,6 @@ void backend_cleanup(void) {
 #include "snd_data.h"   /* kZik*[] / kZik*Frames, baked by gen_snd.c */
 _Static_assert(SND_DATA_REGS == YM_SOUND_REGS, "gen_snd.c and the player disagree");
 
-/* A theme as gen_snd's --theme blocks: R<r> at frame f is
- * pool[idx[r * nbBlocks + f / 16] * 16 + f % 16]. */
-typedef struct {
-    const uint8_t *idx, *pool;
-    uint16_t       nbFrames, nbBlocks;
-} YmBlockTrack;
-
 static const YmBlockTrack kSndThemes[] = {
     [SND_INTRO]    = { kZikIntroIdx,    kZikIntroPool,    kZikIntroFrames,    kZikIntroBlocks },
     [SND_MAIN]     = { kZikMainIdx,     kZikMainPool,     kZikMainFrames,     kZikMainBlocks },
@@ -1101,7 +1094,7 @@ static void snd_silence(void)
  * straight to the PSG.  gen_snd baked, per effect frame, which registers
  * the effect takes (the channels it enables, their noise period and
  * envelope: see gen_snd.c's sfx_masks) and which R7 mixer bits it owns;
- * the theme keeps everything else.  R13 follows ym_write_frame's 0xFF
+ * the theme keeps everything else.  R13 follows ym_block_write's 0xFF
  * rule.  Unrolled: one bit test per register, no shifting mask.  Out of
  * line: it only runs while an effect plays, and inlined, its registers
  * made every tick save them. */
@@ -1144,21 +1137,10 @@ static void __attribute__((interrupt)) timera_interrupt(void)
     }
 
     if ((sndThemeFrame & 15) == 0) {             /* entering a new block */
-        const uint8_t *ix = sndTheme->idx + (sndThemeFrame >> 4);
-        uint16_t nb = sndTheme->nbBlocks;
-        int16_t r;
-        for (r = 0; r < YM_SOUND_REGS; r++, ix += nb)
-            sndThemeBlk[r] = sndTheme->pool + ((uint16_t)*ix << 4);
+        ym_block_refresh(sndTheme, sndThemeFrame, sndThemeBlk);
     }
     if (likely(!sfxActive)) {
-        const uint8_t * const *b = sndThemeBlk;
-        uint16_t o = sndThemeFrame & 15;
-        uint8_t  r;
-        for (r = 0; r < YM_SOUND_REGS - 1; r++, b++) {
-            *PSG_REGISTER_INDEX = r;
-            *PSG_REGISTER_DATA  = (*b)[o];
-        }
-        if ((*b)[o] != 0xff) { *PSG_REGISTER_INDEX = 13; *PSG_REGISTER_DATA = (*b)[o]; }
+        ym_block_write(sndThemeBlk, sndThemeFrame);
     } else {
         snd_write_mixed();
         if (ym_advance(&sndCurrentSfx)) sfxActive = 0;

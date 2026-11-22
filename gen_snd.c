@@ -1,15 +1,15 @@
 /* gen_snd.c — host-side build tool: bakes YM6 tracks into a C header.
  *
- *   gen_snd [--theme] [Name=path.ym ...] [--sfx] [Name=path.ym ...] > header.h
+ *   gen_snd [--theme|--sfx] [Name=path.ym ...] [--theme|--sfx] [Name=path.ym ...] > header.h
  *   gen_snd --bin path.ym > SFXTEST.SFX
  *
- * For each track it emits kZik<Name>Frames and kZik<Name>[], the register
- * columns R0..R13 of the interleaved (column-major) YM6 frame data —
- * data[reg * frames + frame], the layout YmTrack in atari_common.h reads.
- * Tracks given before any flag are emitted as raw columns only (that is how
- * loader_snd.h is built).  Tracks after --theme are looping music, stored as deduplicated blocks
- * instead (see emit_blocks).
- * Tracks after --sfx are sound effects, mixed over the theme by
+ * Every track needs a flag first.  Tracks after --theme are looping music
+ * (the game's themes and the loader's intro tune), stored as deduplicated
+ * blocks (see emit_blocks) that YmBlockTrack in atari_common.h plays.
+ * Tracks after --sfx are sound effects, emitted as kZik<Name>Frames and
+ * kZik<Name>[], the register columns R0..R13 of the interleaved
+ * (column-major) YM6 frame data, data[reg * frames + frame] (YmTrack in
+ * atari_common.h), and mixed over the theme by
  * backend_gemtos.c's snd_write_mixed: their trailing frames that enable no
  * channel are dropped, since such a frame hands every register back to the
  * theme and the effect may as well end there (Enmyhit: 384 frames, only the
@@ -185,6 +185,7 @@ int main(int argc, char **argv)
         if (strcmp(argv[i], "--sfx") == 0)   { sfx = 1; theme = 0; continue; }
         if (strcmp(argv[i], "--theme") == 0) { theme = 1; sfx = 0; continue; }
         eq = strchr(argv[i], '=');
+        if (!sfx && !theme) return fail(argv[i], "give --theme or --sfx first");
         if (!eq) return fail(argv[i], "expected Name=path.ym");
         *eq = 0;
         if (emit_track(argv[i], eq + 1, sfx, theme, 0)) return 1;
