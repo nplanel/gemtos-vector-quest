@@ -395,33 +395,33 @@ _SegmentedLineSetup
 		rts
 
 ;-----------------------------------------------------------------------
+; C wrappers use gcc's -mfastcall convention (vquest builds with -mshort
+; -mfastcall): integer arguments in d0-d2, pointers in a0-a1, the rest on the
+; stack; d0-d2/a0-a1 are caller-saved, d3-d7/a2-a6 callee-saved.
+;
 ; C wrapper: one line, without clipping
 ;
-; In	(sp)+4  x0.w, (sp)+6 y0.w, (sp)+8 x1.w, (sp)+10 y1.w
-;	(sp)+12 screen address
-; Preserves all registers (saves d0-d7/a0-a3).
+; In	d0.w x0, d1.w y0, d2.w x1, (sp)+4 y1.w
+;	a0   screen address
+; Preserves the C callee-saved registers (d3-d7/a2-a3; a4-a6 are untouched).
 
 _SegmentedLine
-               	movem.l  d0-d7/a0-a3, -(sp)
+               	movem.l  d3-d7/a2-a3, -(sp)
 
-                move.w	48+4(a7), d0
-                move.w	48+6(a7), d1
-                move.w	48+8(a7), d2
-                move.w	48+10(a7), d3
-                move.l	48+12(a7), a0
+                move.w	28+4(a7), d3
 
                 jsr SegmentedLineOrig
         
-               	movem.l  (sp)+, d0-d7/a0-a3
+               	movem.l  (sp)+, d3-d7/a2-a3
 		rts
 
 
 ;-----------------------------------------------------------------------
 ; C wrapper: a batch of lines, without clipping
 ;
-; In	(sp)+4  {{x0.w, y0.w, x1.w, y1.w}, ...}, ended by a line with x0 == 0
-;	(sp)+8  screen address
-; Preserves the C callee-saved registers (d2-d7/a2-a6).
+; In	a0  {{x0.w, y0.w, x1.w, y1.w}, ...}, ended by a line with x0 == 0
+;	a1  screen address
+; Preserves the C callee-saved registers (d3-d7/a2-a5; a6 is untouched).
 ;
 ; vquest: x0 == 0 is the terminator — every real line has x0 >= 1 (the caller
 ;  clamps to [1,319]), so one test replaces comparing all four coordinates,
@@ -429,10 +429,10 @@ _SegmentedLine
 ;  Per line: movem.w (a4)+ / tst / bsr, with the screen base kept in a5.
 
 _SegmentedMultiLine
-               	movem.l  d2-d7/a2-a5, -(sp)
+               	movem.l  d3-d7/a2-a5, -(sp)
 
-                move.l	40+4(a7), a4
-                move.l	40+8(a7), a5
+                move.l	a0, a4
+                move.l	a1, a5
 
 .loadLine
                 movem.w	(a4)+, d0-d3
@@ -442,7 +442,7 @@ _SegmentedMultiLine
                 bsr	SegmentedLineOrig
                 bra.s	.loadLine
 .noMoreLine
-               	movem.l  (sp)+, d2-d7/a2-a5
+               	movem.l  (sp)+, d3-d7/a2-a5
 		rts
 
 

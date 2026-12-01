@@ -4,7 +4,7 @@ CC_LINUX  = gcc
 VASM      = vasm
 
 LIBCMINI_DIR ?= ../libcmini
-LIBCMINI     = $(LIBCMINI_DIR)/build/mshort
+LIBCMINI     = $(LIBCMINI_DIR)/build/mshort/mfastcall
 CRT0         = $(LIBCMINI)/objs/crt0.o
 
 VASMFLAGS = -Faout -quiet -x -m68000 -spaces -showopt
@@ -30,7 +30,12 @@ OPT = -Os -DNDEBUG -fwhole-program
 
 # ── Flags common to all targets ────────────────────────────────────────────────
 CFLAGS_COMMON   = -Wall -Wextra -Werror -g -std=gnu99
-CFLAGS_NOSTDLIB = -mshort -nostdlib -I$(LIBCMINI_DIR)/include -MMD -MP
+# -mfastcall: arguments in d0-d2 (integers) / a0-a1 (pointers), rest on the
+# stack; d2 becomes call-clobbered.  It is an ABI change: libcmini, crt0 and
+# libgcc must come from the matching mshort/mfastcall multilib, and the asm
+# C entry points (segline.s, lz4_normal.s) take their arguments in registers.
+ABI_ATARI       = -mshort -mfastcall
+CFLAGS_NOSTDLIB = $(ABI_ATARI) -nostdlib -I$(LIBCMINI_DIR)/include -MMD -MP
 
 CFLAGS_ATARI  = $(OPT) $(CFLAGS_COMMON) $(CFLAGS_NOSTDLIB)
 CFLAGS_LINUX  = $(OPT) $(CFLAGS_COMMON) -fsanitize=address,undefined -MMD -MP
@@ -60,7 +65,7 @@ define CC_LINUX_COMPILE
 endef
 
 define LINK_ATARI
-	$(CC_ATARI) -mshort -nostdlib $(CRT0) $^ -o $@ $(LDFLAGS_ATARI)
+	$(CC_ATARI) $(ABI_ATARI) -nostdlib $(CRT0) $^ -o $@ $(LDFLAGS_ATARI)
 endef
 
 # loader.tos compiles-and-links straight from its source file (plus any
@@ -324,6 +329,10 @@ main_ascii.o: main_ascii.c gen_tables.h
 
 main_ascii_tos.o: main_ascii_tos.c gen_tables.h
 	$(CC_ATARI_COMPILE)
+
+# Atari objects follow the Makefile: an ABI flag change (e.g. -mfastcall)
+# links stale objects against the new libcmini multilib otherwise.
+main_gemtos.o main_gemtos_perf.o main_ascii_tos.o loader.tos segline.o lz4_normal.o: Makefile
 
 # ── Assembly rules ─────────────────────────────────────────────────────────────
 

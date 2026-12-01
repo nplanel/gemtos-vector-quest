@@ -12,15 +12,15 @@
 ; REPT/ENDR, and a C entry point added in front of lz4_depack.
 
 ; void lz4_block_unpack(uint8_t *dst, const uint8_t *src, uint32_t size)
-; Saves the registers lz4_depack trashes that GCC expects preserved.
+; gcc -mfastcall convention: a0 = dst, a1 = src, d0 = size; d0-d2/a0-a1
+; are caller-saved.  Saves the registers lz4_depack trashes that GCC expects
+; preserved.
 			xdef	_lz4_block_unpack
 _lz4_block_unpack:
-			movem.l	d2-d4/a3-a4,-(a7)
-			move.l	24(a7),a1		; dst
-			move.l	28(a7),a0		; src
-			move.l	32(a7),d0		; size
+			movem.l	d3-d4/a3-a4,-(a7)
+			exg	a0,a1			; lz4_depack: a0 = src, a1 = dst
 			bsr.s	lz4_depack
-			movem.l	(a7)+,d2-d4/a3-a4
+			movem.l	(a7)+,d3-d4/a3-a4
 			rts
 
 ; Normal version: 180 bytes ( 1.53 times faster than lz4_smallest.asm )
